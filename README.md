@@ -107,7 +107,7 @@ supabase functions deploy submit-message --no-verify-jwt
 ```sql
 update public.profiles
 set role = 'admin', full_name = 'Nom du Recteur / DSI'
-where email = 'admin@votre-domaine.cm';
+where id = (select id from auth.users where email = 'admin@votre-domaine.cm');
 ```
 
 4. Les utilisateurs suivants invités reçoivent automatiquement le rôle `editor` et peuvent être promus ou révoqués uniquement par un `admin` existant (toute modification est enregistrée dans `public.audit_log`).

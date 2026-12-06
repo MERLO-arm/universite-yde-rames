@@ -69,12 +69,13 @@ begin
     raise exception 'ECHEC TEST 2b : changement de rôle non tracé dans audit_log';
   end if;
 
-  -- Préparer un brouillon, une publication planifiée, un média, un objet bucket et un message
+  -- Préparer un brouillon, une publication planifiée, un publié futur, un archivé, un média, un objet bucket et un message
   insert into public.publications (id, slug, template, status, published_at, scheduled_for, author, title, excerpt, body)
   values
-    ('pub-test-draft', 'brouillon-confidentiel', 'news', 'draft', now(), null, 'Test', '{"fr":"Brouillon","en":"Draft"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb),
-    ('pub-test-sched', 'planifie-futur', 'news', 'scheduled', now() + interval '2 days', now() + interval '2 days', 'Test', '{"fr":"Planifié","en":"Scheduled"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb),
-    ('pub-test-future', 'publie-futur', 'news', 'published', now() + interval '1 day', null, 'Test', '{"fr":"Futur","en":"Future"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb);
+    ('pub-test-draft', 'brouillon-confidentiel', 'news', 'draft', null, null, 'Test', '{"fr":"Brouillon","en":"Draft"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb),
+    ('pub-test-sched', 'planifie-futur', 'news', 'scheduled', null, now() + interval '2 days', 'Test', '{"fr":"Planifié","en":"Scheduled"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb),
+    ('pub-test-future', 'publie-futur', 'news', 'published', now() + interval '1 day', null, 'Test', '{"fr":"Futur","en":"Future"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb),
+    ('pub-test-archived', 'archive-test', 'news', 'archived', now() - interval '10 days', null, 'Test', '{"fr":"Archivé","en":"Archived"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb);
 
   insert into public.media_assets (id, path, public_url, filename, alt_fr, alt_en, mime, size_bytes, uploaded_by)
   values ('media-test-1', 'test/photo.webp', 'https://example.supabase.co/storage/v1/object/public/campus-media/test/photo.webp', 'photo.webp', 'Alt FR', 'Alt EN', 'image/webp', 12000, v_admin_id);
@@ -88,7 +89,7 @@ begin
 end;
 $$;
 
--- TEST 3 : Contrainte CHECK URL en base rejette javascript:
+-- TEST 3 : Contraintes CHECK URL en base rejettent javascript:, //evil et http://
 do $$
 declare
   v_failed boolean := false;
@@ -101,6 +102,28 @@ begin
   end;
   if not v_failed then
     raise exception 'ECHEC TEST 3 : URL javascript: acceptée dans public.alerts';
+  end if;
+
+  v_failed := false;
+  begin
+    insert into public.publications (id, slug, template, status, published_at, author, title, excerpt, body, image_url)
+    values ('pub-evil-proto', 'evil-proto', 'news', 'draft', null, 'Test', '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, '//evil.tld/x.png');
+  exception when check_violation then
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'ECHEC TEST 3b : image_url //evil acceptée dans public.publications';
+  end if;
+
+  v_failed := false;
+  begin
+    insert into public.faculties (id, code, name, dean, description, building, email, image_url)
+    values ('fac-evil-http', 'EVIL', '{"fr":"x","en":"x"}'::jsonb, 'Dean', '{"fr":"x","en":"x"}'::jsonb, '{"fr":"x","en":"x"}'::jsonb, 'test@uly-yaounde.cm', 'http://evil.tld/x.png');
+  exception when check_violation then
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'ECHEC TEST 3c : image_url http:// acceptée dans public.faculties';
   end if;
 end;
 $$;
@@ -116,10 +139,10 @@ declare
   v_cnt integer;
   v_denied boolean := false;
 begin
-  -- TEST 4 : anon ne lit ni brouillon, ni planifié, ni publié futur
+  -- TEST 4 : anon ne lit ni brouillon, ni planifié, ni publié futur, ni archivé
   select count(*) into v_cnt
   from public.publications
-  where id in ('pub-test-draft', 'pub-test-sched', 'pub-test-future');
+  where id in ('pub-test-draft', 'pub-test-sched', 'pub-test-future', 'pub-test-archived');
   if v_cnt <> 0 then
     raise exception 'ECHEC TEST 4 : anon a lu % publication(s) non publiées', v_cnt;
   end if;
