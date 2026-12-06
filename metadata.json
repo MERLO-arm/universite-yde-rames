@@ -1,0 +1,8 @@
+{
+  "name": "Université Lumière de Yaoundé",
+  "description": "Portail institutionnel et système d'administration de l'Université Lumière de Yaoundé (Cameroun) — Excellence académique, recherche et rayonnement en Afrique centrale.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
