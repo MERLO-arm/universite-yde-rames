@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
-import { INSTITUTIONAL_IMAGES } from '../../assets/institutionalImages';
 import { LocalizedInput } from '../../components/admin/LocalizedInput';
 import { ImageField } from '../../components/admin/ImageField';
 import type { Faculty, GovernanceMember, Program, ProgramLevel } from '../../types/cms';
@@ -45,7 +44,7 @@ export default function AdminAcademics() {
       curriculum: [{ fr: 'Semestre 1 : Tronc commun fondamental', en: 'Semester 1: Core foundations' }],
       careers: [{ fr: 'Débouché professionnel principal', en: 'Primary career track' }],
       coordinator: 'Pr. Responsable',
-      imageUrl: INSTITUTIONAL_IMAGES.library,
+      imageUrl: data.media[0]?.url || '',
     };
     await updateData((prev) => ({ ...prev, programs: [newProg, ...prev.programs] }));
     setSelectedProgramId(id);
@@ -61,7 +60,7 @@ export default function AdminAcademics() {
       description: { fr: 'Présentation de la faculté.', en: 'Faculty overview.' },
       building: { fr: 'Campus Yaoundé', en: 'Yaoundé Campus' },
       email: 'faculte@uly-yaounde.cm',
-      imageUrl: INSTITUTIONAL_IMAGES.campusHero,
+      imageUrl: data.media[0]?.url || '',
     };
     await updateData((prev) => ({ ...prev, faculties: [...prev.faculties, newFac] }));
     setSelectedFacultyId(id);

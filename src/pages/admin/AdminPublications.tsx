@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Eye, Plus, Save, Trash2, X } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
-import { INSTITUTIONAL_IMAGES } from '../../assets/institutionalImages';
 import { LocalizedInput } from '../../components/admin/LocalizedInput';
 import { ImageField } from '../../components/admin/ImageField';
 import { SafeImage } from '../../components/common/SafeImage';
@@ -22,7 +21,7 @@ function slugify(input: string): string {
   );
 }
 
-function createEmptyPublication(template: PublicationTemplate): Publication {
+function createEmptyPublication(template: PublicationTemplate, defaultImageUrl = ''): Publication {
   const today = new Date().toISOString().slice(0, 10);
   const base: Publication = {
     id: `pub-${Date.now()}`,
@@ -35,7 +34,7 @@ function createEmptyPublication(template: PublicationTemplate): Publication {
     title: { fr: '', en: '' },
     excerpt: { fr: '', en: '' },
     body: { fr: '', en: '' },
-    imageUrl: INSTITUTIONAL_IMAGES.campusHero,
+    imageUrl: sanitizeUrl(defaultImageUrl),
     imageAlt: { fr: 'Campus de Yaoundé', en: 'Yaoundé Campus' },
   };
 
@@ -706,7 +705,7 @@ export default function AdminPublications() {
             <button
               key={tpl}
               type="button"
-              onClick={() => setEditing(createEmptyPublication(tpl))}
+              onClick={() => setEditing(createEmptyPublication(tpl, data.media[0]?.url || ''))}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />

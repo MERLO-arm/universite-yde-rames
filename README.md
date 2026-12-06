@@ -74,6 +74,8 @@ supabase link --project-ref <PROJECT_REF>
 supabase db push
 # Importer le jeu de données initial (optionnel si base vierge)
 psql "$PRODUCTION_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
+# Téléverser les 6 visuels WebP institutionnels dans campus-media et écrire leurs URLs https://
+SUPABASE_URL="https://<PROJECT_REF>.supabase.co" SUPABASE_SERVICE_ROLE_KEY="..." npm run seed:media
 ```
 
 ### 3. Déployer l'Edge Function `submit-message`
