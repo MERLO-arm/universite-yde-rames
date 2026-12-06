@@ -1,33 +1,52 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { INITIAL_SITE_DATA } from '../data/content';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { getSupabaseClient, isDemoMode, isSupabaseConfigured } from '../lib/supabase';
 import { cmsApi } from '../services/api';
-import type { AdminUser, ContactMessage, Language, LocalizedText, SiteData } from '../types/cms';
+import { createEmptySiteData } from '../services/mappers';
+import type {
+  AdminUser,
+  ContactSubmissionPayload,
+  Language,
+  LocalizedText,
+  MediaItem,
+  SiteData,
+} from '../types/cms';
 
 interface SiteContextValue {
   data: SiteData;
   isLoaded: boolean;
+  loadError: string | null;
+  authChecking: boolean;
   lang: Language;
   setLang: (lang: Language) => void;
   t: (text?: LocalizedText | string) => string;
   updateData: (updater: (prev: SiteData) => SiteData) => Promise<{ ok: boolean; error?: string }>;
+  uploadMediaFile: (file: File, alt?: LocalizedText) => Promise<MediaItem>;
   resetDemoData: () => Promise<void>;
-  submitPublicMessage: (payload: Omit<ContactMessage, 'id' | 'createdAt' | 'read'>) => Promise<void>;
+  submitPublicMessage: (payload: ContactSubmissionPayload) => Promise<void>;
   authUser: AdminUser | null;
   login: (email: string, password: string) => Promise<AdminUser | null>;
-  logout: () => void;
+  logout: () => Promise<void>;
   storageWarning: string | null;
   clearStorageWarning: () => void;
+  isSupabaseMode: boolean;
+  isDemoEnv: boolean;
 }
 
 const SiteContext = createContext<SiteContextValue | null>(null);
 
 const LANG_STORAGE_KEY = 'uly_lang_v1';
+const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 export function SiteProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<SiteData>(INITIAL_SITE_DATA);
+  const [data, setData] = useState<SiteData>(() => createEmptySiteData());
+  const dataRef = useRef<SiteData>(data);
+  dataRef.current = data;
+
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<AdminUser | null>(() => cmsApi.getStoredSession());
+  const [authUser, setAuthUser] = useState<AdminUser | null>(null);
   const [lang, setLangState] = useState<Language>(() => {
     try {
       const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
@@ -37,18 +56,101 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const refreshData = useCallback(async (includeStaffTables: boolean) => {
+    try {
+      setLoadError(null);
+      const loaded = await cmsApi.loadSiteData({ includeStaffTables });
+      setData(loaded);
+      dataRef.current = loaded;
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les données institutionnelles.'
+      );
+    } finally {
+      setIsLoaded(true);
+    }
+  }, []);
+
+  // Bootstrap session and subscribe to Supabase auth state changes
   useEffect(() => {
     let active = true;
-    cmsApi.loadSiteData().then((loaded) => {
-      if (active) {
-        setData(loaded);
-        setIsLoaded(true);
+
+    const bootstrap = async () => {
+      try {
+        const sessionUser = await cmsApi.getCurrentSession();
+        if (!active) return;
+        setAuthUser(sessionUser);
+        await refreshData(Boolean(sessionUser));
+      } finally {
+        if (active) setAuthChecking(false);
       }
+    };
+
+    void bootstrap();
+
+    const client = getSupabaseClient();
+    if (!client) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (!session) {
+        setAuthUser(null);
+        return;
+      }
+      void cmsApi.getCurrentSession().then((profile) => {
+        if (!active) return;
+        setAuthUser(profile);
+        if (profile) {
+          void refreshData(true);
+        }
+      });
     });
+
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
+  }, [refreshData]);
+
+  const logout = useCallback(async () => {
+    await cmsApi.logout();
+    setAuthUser(null);
+    // Drop staff-only messages & media from client memory on sign-out in Supabase mode
+    if (isSupabaseConfigured) {
+      setData((prev) => ({ ...prev, messages: [], media: [] }));
+    }
   }, []);
+
+  // 30-minute inactivity auto-logout for authenticated staff
+  useEffect(() => {
+    if (!authUser) return;
+    let timerId = window.setTimeout(() => {
+      void logout();
+    }, INACTIVITY_TIMEOUT_MS);
+
+    const resetTimer = () => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        void logout();
+      }, INACTIVITY_TIMEOUT_MS);
+    };
+
+    const events: Array<keyof WindowEventMap> = ['mousemove', 'keydown', 'click', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+
+    return () => {
+      window.clearTimeout(timerId);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [authUser, logout]);
 
   // Synchronize Admin-edited color palette into live CSS variables
   useEffect(() => {
@@ -84,58 +186,75 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     [lang]
   );
 
-  const updateData = useCallback(
-    async (updater: (prev: SiteData) => SiteData) => {
-      let nextSnapshot: SiteData = data;
-      setData((prev) => {
-        nextSnapshot = updater(prev);
-        return nextSnapshot;
-      });
-      const res = await cmsApi.saveSiteData(nextSnapshot);
-      if (!res.ok && res.error) {
-        setStorageWarning(res.error);
-      } else {
-        setStorageWarning(null);
-      }
-      return res;
-    },
-    [data]
-  );
+  const updateData = useCallback(async (updater: (prev: SiteData) => SiteData) => {
+    const prevSnapshot = dataRef.current;
+    const nextSnapshot = updater(prevSnapshot);
+    setData(nextSnapshot);
+    dataRef.current = nextSnapshot;
+
+    const res = await cmsApi.saveSiteData(nextSnapshot, prevSnapshot);
+    if (!res.ok && res.error) {
+      // Roll back optimistic state when database RLS / constraint rejects the write
+      setData(prevSnapshot);
+      dataRef.current = prevSnapshot;
+      setStorageWarning(res.error);
+    } else {
+      setStorageWarning(null);
+    }
+    return res;
+  }, []);
+
+  const uploadMediaFile = useCallback(async (file: File, alt?: LocalizedText): Promise<MediaItem> => {
+    const item = await cmsApi.uploadMedia(file, alt);
+    setData((prev) => {
+      const next = { ...prev, media: [item, ...prev.media] };
+      dataRef.current = next;
+      return next;
+    });
+    if (isDemoMode && !isSupabaseConfigured) {
+      await cmsApi.saveSiteData(dataRef.current);
+    }
+    setStorageWarning(null);
+    return item;
+  }, []);
 
   const resetDemoData = useCallback(async () => {
     const fresh = await cmsApi.resetSiteData();
     setData(fresh);
+    dataRef.current = fresh;
     setStorageWarning(null);
   }, []);
 
-  const submitPublicMessage = useCallback(
-    async (payload: Omit<ContactMessage, 'id' | 'createdAt' | 'read'>) => {
-      const updated = await cmsApi.submitMessage(data, payload);
-      setData(updated);
+  const submitPublicMessage = useCallback(async (payload: ContactSubmissionPayload) => {
+    const updated = await cmsApi.submitMessage(dataRef.current, payload);
+    setData(updated);
+    dataRef.current = updated;
+  }, []);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const user = await cmsApi.login(email, password);
+      if (user) {
+        setAuthUser(user);
+        await refreshData(true);
+      }
+      return user;
     },
-    [data]
+    [refreshData]
   );
-
-  const login = useCallback(async (email: string, password: string) => {
-    const user = await cmsApi.login(email, password);
-    if (user) setAuthUser(user);
-    return user;
-  }, []);
-
-  const logout = useCallback(() => {
-    cmsApi.logout();
-    setAuthUser(null);
-  }, []);
 
   return (
     <SiteContext.Provider
       value={{
         data,
         isLoaded,
+        loadError,
+        authChecking,
         lang,
         setLang,
         t,
         updateData,
+        uploadMediaFile,
         resetDemoData,
         submitPublicMessage,
         authUser,
@@ -143,6 +262,8 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
         logout,
         storageWarning,
         clearStorageWarning: () => setStorageWarning(null),
+        isSupabaseMode: isSupabaseConfigured,
+        isDemoEnv: isDemoMode,
       }}
     >
       {children}

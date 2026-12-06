@@ -49,8 +49,8 @@ export default function AdminSettings() {
           <Lock className="w-4 h-4 shrink-0" />
           <span>
             Vous êtes connecté avec le rôle <strong>Éditeur</strong>. Les réglages système (nom de
-            l’université, palette de couleurs, SEO) sont réservés au rôle{' '}
-            <strong>Administrateur</strong> (<code>admin@uly-yaounde.cm</code>).
+            l’université, palette de couleurs, SEO, bandeau de démonstration) sont protégés côté base
+            de données et réservés au rôle <strong>Administrateur</strong>.
           </span>
         </div>
       )}
@@ -60,6 +60,30 @@ export default function AdminSettings() {
         <h2 className="font-serif text-xl font-semibold text-[var(--color-primary)] pb-3 border-b border-stone-200">
           Identité de l’institution
         </h2>
+        <div className="p-4 bg-stone-50 border border-stone-200 flex items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-semibold text-[var(--color-primary)]">
+              Bandeau public « Contenu de démonstration »
+            </div>
+            <p className="text-[11px] text-stone-600 mt-0.5">
+              Désactivez cette option lors de la mise en ligne officielle avec les contenus définitifs.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              disabled={isReadOnly}
+              checked={Boolean(settings.isDemo)}
+              onChange={(e) =>
+                updateData((p) => ({
+                  ...p,
+                  settings: { ...p.settings, isDemo: e.target.checked },
+                }))
+              }
+            />
+            <span>{settings.isDemo ? 'Actif' : 'Désactivé'}</span>
+          </label>
+        </div>
         <LocalizedInput
           label="Nom officiel de l’Université (appliqué immédiatement partout sur le site)"
           disabled={isReadOnly}

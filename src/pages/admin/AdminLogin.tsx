@@ -1,22 +1,31 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Lock } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
-import { DEMO_ACCOUNTS } from '../../services/api';
 import { UniversityCrest } from '../../components/common/UniversityCrest';
+
+const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
 export default function AdminLogin() {
   const { data, t, login } = useSite();
-  const [email, setEmail] = useState(DEMO_ACCOUNTS[0].email);
-  const [password, setPassword] = useState(DEMO_ACCOUNTS[0].password);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const user = await login(email, password);
-    if (!user) {
-      setError('Identifiants invalides. Utilisez l’un des comptes de démonstration ci-dessous.');
+    setSubmitting(true);
+    try {
+      const user = await login(email, password);
+      if (!user) {
+        setError('Identifiants invalides ou accès non autorisé.');
+      }
+    } catch {
+      setError('Service d’authentification momentanément indisponible.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -39,14 +48,18 @@ export default function AdminLogin() {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
           <div>
-            <label htmlFor="admin-email" className="block text-xs font-semibold text-stone-700 mb-1.5">
+            <label
+              htmlFor="admin-email"
+              className="block text-xs font-semibold text-stone-700 mb-1.5"
+            >
               Adresse e-mail institutionnelle
             </label>
             <input
               id="admin-email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -54,12 +67,16 @@ export default function AdminLogin() {
             />
           </div>
           <div>
-            <label htmlFor="admin-password" className="block text-xs font-semibold text-stone-700 mb-1.5">
+            <label
+              htmlFor="admin-password"
+              className="block text-xs font-semibold text-stone-700 mb-1.5"
+            >
               Mot de passe
             </label>
             <input
               id="admin-password"
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -68,49 +85,56 @@ export default function AdminLogin() {
           </div>
 
           {error && (
-            <div className="p-3 text-xs bg-red-50 border border-red-200 text-red-800">{error}</div>
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="p-3 text-xs bg-red-50 border border-red-200 text-red-800"
+            >
+              {error}
+            </div>
           )}
 
           <button
             type="submit"
-            className="w-full py-2.5 px-4 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            disabled={submitting}
+            className="w-full py-2.5 px-4 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Lock className="w-4 h-4" />
-            <span>Se connecter au CMS</span>
+            <span>{submitting ? 'Connexion...' : 'Se connecter au CMS'}</span>
           </button>
         </form>
 
-        {/* Demo Accounts Quick Fill */}
-        <div className="mt-7 pt-6 border-t border-stone-200 space-y-3">
-          <p className="text-xs font-semibold text-stone-600 flex items-center gap-1.5">
-            <KeyRound className="w-3.5 h-3.5 text-[var(--color-accent-dark)]" />
-            <span>Comptes de démonstration (rôles RBAC)</span>
-          </p>
-          <div className="space-y-2">
-            {DEMO_ACCOUNTS.map((acc) => (
+        {IS_DEMO_MODE && (
+          <div className="mt-6 p-3.5 bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+            <p className="font-semibold">Mode démonstration local activé (VITE_DEMO_MODE=true)</p>
+            <p className="text-amber-800">
+              Utilisez un compte de démonstration local sans backend Supabase. Désactivez cette
+              variable en production.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
               <button
-                key={acc.id}
                 type="button"
                 onClick={() => {
-                  setEmail(acc.email);
-                  setPassword(acc.password);
+                  setEmail('admin@uly-yaounde.cm');
                   setError('');
                 }}
-                className="w-full text-left p-3 border border-stone-200 hover:border-[var(--color-primary)] bg-stone-50 transition-colors cursor-pointer"
+                className="px-2.5 py-1 border border-amber-300 bg-white text-amber-950 font-medium cursor-pointer"
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--color-primary)] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-accent-dark)]" />
-                    {acc.role === 'admin' ? 'Administrateur' : 'Éditeur'}
-                  </span>
-                  <span className="font-mono-tabular text-stone-500">{acc.password}</span>
-                </div>
-                <div className="text-xs font-mono-tabular text-stone-700 mt-1">{acc.email}</div>
-                <div className="text-[11px] text-stone-500 mt-0.5">{acc.title}</div>
+                Pré-remplir e-mail Admin
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail('editeur@uly-yaounde.cm');
+                  setError('');
+                }}
+                className="px-2.5 py-1 border border-amber-300 bg-white text-amber-950 font-medium cursor-pointer"
+              >
+                Pré-remplir e-mail Éditeur
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="mt-6 text-center">
           <Link

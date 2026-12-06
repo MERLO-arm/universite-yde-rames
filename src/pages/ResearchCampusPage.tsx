@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
@@ -11,6 +11,25 @@ export default function ResearchCampusPage() {
   usePageSEO({ route: '/recherche-vie-etudiante' });
 
   const [lightboxItem, setLightboxItem] = useState<GalleryItem | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastGalleryTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const closeLightbox = () => {
+    setLightboxItem(null);
+    lastGalleryTriggerRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!lightboxItem) return;
+    closeButtonRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeLightbox();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [lightboxItem]);
 
   return (
     <div>
@@ -175,7 +194,10 @@ export default function ResearchCampusPage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setLightboxItem(item)}
+                onClick={(e) => {
+                  lastGalleryTriggerRef.current = e.currentTarget;
+                  setLightboxItem(item);
+                }}
                 className="group text-left bg-[var(--color-surface)] border border-stone-200 overflow-hidden cursor-pointer"
               >
                 <div className="aspect-[4/3] overflow-hidden bg-stone-200">
@@ -205,7 +227,7 @@ export default function ResearchCampusPage() {
           role="dialog"
           aria-modal="true"
           aria-label={t(lightboxItem.title)}
-          onClick={() => setLightboxItem(null)}
+          onClick={closeLightbox}
           className="fixed inset-0 z-50 bg-black/85 p-4 sm:p-8 flex items-center justify-center"
         >
           <div
@@ -218,9 +240,10 @@ export default function ResearchCampusPage() {
                 <h3 className="font-serif text-lg font-semibold">{t(lightboxItem.title)}</h3>
               </div>
               <button
+                ref={closeButtonRef}
                 type="button"
-                onClick={() => setLightboxItem(null)}
-                aria-label="Fermer"
+                onClick={closeLightbox}
+                aria-label={lang === 'fr' ? 'Fermer l’aperçu' : 'Close preview'}
                 className="p-1.5 text-white/80 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />

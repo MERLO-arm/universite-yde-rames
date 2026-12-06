@@ -1,17 +1,7 @@
 import type { SiteData } from '../types/cms';
+import { INSTITUTIONAL_IMAGES } from '../assets/institutionalImages';
 
-/**
- * Generated institutional visual assets stored locally in /src/assets/images/.
- * All assets are high-resolution bespoke photographs created for this demonstration.
- */
-export const INSTITUTIONAL_IMAGES = {
-  campusHero: '/src/assets/images/campus_hero_yaounde_1796524837833.jpg',
-  library: '/src/assets/images/academic_library_hall_1796524838457.jpg',
-  scienceLab: '/src/assets/images/science_research_lab_1796524839052.jpg',
-  graduation: '/src/assets/images/graduation_commencement_1796524841170.jpg',
-  rector: '/src/assets/images/rector_portrait_1796524840906.jpg',
-  studentLife: '/src/assets/images/campus_student_life_1796524841146.jpg',
-};
+export { INSTITUTIONAL_IMAGES };
 
 /**
  * Central institutional dataset for « Université Lumière de Yaoundé » (fictitious demo institution).

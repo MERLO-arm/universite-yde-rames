@@ -1,48 +1,165 @@
-# Université Lumière de Yaoundé — Portail Institutionnel & CMS
+# Université Lumière de Yaoundé — Portail institutionnel & CMS
 
-Portail universitaire bilingue (FR/EN) complet accompagné de son espace d'administration intégré (`/admin`), inspiré par la rigueur éditoriale des grandes universités internationales.
+Portail web institutionnel bilingue (FR/EN) et espace d'administration CMS de l'**Université Lumière de Yaoundé**, migré en architecture de production sur **Supabase** (PostgreSQL + RLS + Auth + Storage + Edge Functions + pg_cron) et **Cloudflare Pages**.
 
-## Architecture actuelle (Phase 1 — Démo interactive)
+## Architecture
 
-- **Stack** : React 19, Vite, TypeScript, Tailwind CSS v4, React Router, Motion.
-- **Source centrale de données** : `src/data/content.ts` (contenu 100 % bilingue `{ fr, en }`, zéro donnée en dur dans les composants).
-- **Couche d'accès abstraite** : `src/services/api.ts` (`cmsApi`) persistée en `localStorage` pour la démonstration, avec méthodes asynchrones prêtes à être branchées sur Supabase sans modifier les composants UI.
-- **Performance & SEO** : Code-splitting (`React.lazy` + `Suspense`), images en `loading="lazy"`, méta-données Open Graph dynamiques par page (`src/hooks/usePageSEO.ts`), `public/sitemap.xml` et `public/robots.txt`.
+- **Frontend** : React 19, Vite 8 (Rolldown), TypeScript, Tailwind CSS v4, React Router v7, Motion (`reducedMotion="user"`).
+- **Couche d'accès CMS (`src/services/api.ts`)** : conserve les signatures asynchrones de `cmsApi` et s'appuie sur Supabase Postgres, Supabase Auth, Supabase Storage (`campus-media`) et l'Edge Function `submit-message`.
+- **Sécurité côté base (`supabase/migrations/`)** :
+  - `0001_schema_and_rls.sql` : schéma relationnel normalisé (10 tables + `tenants`, `profiles`, `audit_log`), Row Level Security (RLS) activée sur toutes les tables, helpers `is_staff()` / `is_admin()`.
+  - `0002_cron_and_storage.sql` : bucket Storage public `campus-media` (JPEG/PNG/WebP uniquement, 5 Mo max, écriture staff uniquement) et job `pg_cron` `publish_due_publications()` toutes les 5 minutes.
+  - `0003_hardening.sql` :
+    - Trigger `handle_new_auth_user()` sur `auth.users` créant automatiquement le profil avec rôle `editor` par défaut (jamais lu depuis `user_metadata`).
+    - Garde `guard_profile_role_change()` en `SECURITY INVOKER` (autorise `postgres` / `service_role` / `supabase_admin` pour la promotion initiale en SQL, tout en bloquant l'auto-promotion via API).
+    - Révocation de `EXECUTE` sur `publish_due_publications()` pour `PUBLIC`, `anon` et `authenticated`.
+    - Suppression de la policy de listing public du bucket `campus-media`.
+    - Restriction de la lecture de `media_assets` au staff uniquement (évite d'exposer `uploaded_by`).
+    - Extension de `audit_log` aux tables `profiles`, `faculties`, `programs` et `page_sections`.
+    - Fenêtre de dates des alertes évaluée sur le fuseau `Africa/Douala`.
+    - Contraintes SQL `CHECK` sur les champs URL (`https://` ou chemin relatif `/...` uniquement, blocage de `javascript:`, `data:`, `//`).
+- **Formulaires publics anti-spam (`supabase/functions/submit-message/index.ts`)** :
+  - Validation stricte Zod, champ honeypot invisible, vérification Cloudflare Turnstile (`siteverify`), limitation de débit par hachage SHA-256 salé d'IP (5 requêtes / 15 min), insertion via `SUPABASE_SERVICE_ROLE_KEY`, et notification e-mail via **Resend** (principal) ou **SMTP** (secours).
 
-## Accès à l'espace d'administration (`/admin`)
+> **Portée mono-tenant** : la table `tenants` et la colonne `tenant_id` sont préparatoires uniquement. Les clés primaires sont globales (`text`) et les policies RLS n'isolent pas plusieurs établissements sur une même base. Ne déployez pas plusieurs universités sur une seule instance sans migrer vers des clés composites `(tenant_id, id)` et des prédicats `tenant_id` dans chaque policy.
 
-Deux comptes de démonstration illustrent le contrôle d'accès par rôle (RBAC) :
+---
 
-| Rôle | E-mail | Mot de passe | Droits |
-| :--- | :--- | :--- | :--- |
-| **Administrateur** | `admin@uly-yaounde.cm` | `admin2026` | Accès total (contenu, publications, alertes, médiathèque, formations, réglages, couleurs CSS, SEO) |
-| **Éditeur** | `editeur@uly-yaounde.cm` | `editeur2026` | Édition des pages, publications, alertes, médiathèque et formations (réglages système en lecture seule) |
+## Variables d'environnement
 
-## Feuille de route Phase 2 — Branchement Production (Supabase)
+Copiez `.env.example` vers `.env.local` pour le développement local.
 
-L'architecture a été conçue pour que la migration vers un backend de production se concentre dans `src/services/api.ts` :
+### Frontend (`VITE_*` — clés publiques uniquement)
+| Variable | Rôle |
+| --- | --- |
+| `VITE_SUPABASE_URL` | URL du projet Supabase (`https://<ref>.supabase.co`) |
+| `VITE_SUPABASE_ANON_KEY` | Clé publique `anon` Supabase (jamais `service_role`) |
+| `VITE_SITE_URL` | Origine publique canonique (`https://www.universite.cm`) utilisée pour `sitemap.xml`, `robots.txt`, `canonical`, `hreflang` et `og:image` |
+| `VITE_TURNSTILE_SITE_KEY` | Clé publique Cloudflare Turnstile affichée sur `/contact` et `/admissions` |
+| `VITE_DEMO_MODE` | Optionnel (`true` uniquement pour prévisualisation locale sans Supabase). **Doit être `false` ou absent en production.** |
 
-1. **Authentification & RBAC (Supabase Auth)**
-   - Remplacer `cmsApi.login` / `logout` / `getStoredSession` par `supabase.auth.signInWithPassword`, `supabase.auth.signOut` et `supabase.auth.onAuthStateChange`.
-   - Créer une table `profiles (id uuid references auth.users, full_name text, role text check (role in ('admin', 'editor')))` avec politiques Row Level Security (RLS).
+### Edge Function `submit-message` (secrets Supabase uniquement)
+Configurer via `supabase secrets set ...` (jamais dans le bundle frontend) :
+- `TURNSTILE_SECRET_KEY`
+- `IP_HASH_SALT` (chaîne aléatoire ≥ 32 octets)
+- `ALLOWED_ORIGIN` (origines autorisées séparées par des virgules, ex. `https://www.universite.cm`)
+- `NOTIFY_EMAIL_TO` (boîte de réception officielle des admissions/contact)
+- `NOTIFY_EMAIL_FROM` (expéditeur vérifié sur votre domaine)
+- `RESEND_API_KEY` (fournisseur principal) et/ou `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (fournisseur de secours)
 
-2. **Base de données relationnelle (PostgreSQL / Supabase)**
-   - Décomposer `SiteData` en tables normalisées avec colonnes JSONB pour `{ fr, en }` :
-     - `site_settings` (identité, palette CSS, coordonnées, SEO)
-     - `page_sections` (contenu des pages et `block_order`)
-     - `faculties`, `programs`, `governance_members`, `timeline_events`
-     - `publications` (avec colonne `template`, `status`, `scheduled_for`, et champ JSONB `template_meta`)
-     - `alerts` (avec `severity`, `active`, `show_popup`, `start_date`, `end_date`)
-     - `contact_messages` (insertion publique autorisée, lecture réservée aux rôles authentifiés)
-   - Activer un cron job (`pg_cron` ou Edge Function) pour basculer automatiquement les publications `scheduled` en `published` à leur date prévue.
+---
 
-3. **Stockage des médias (Supabase Storage)**
-   - Remplacer le stockage Data URL dans `AdminMedia.tsx` et `ImageField.tsx` par `supabase.storage.from('campus-media').upload(...)` et enregistrer les métadonnées (`alt_fr`, `alt_en`, `dimensions`, `public_url`) dans une table `media_assets`.
-   - Utiliser les transformations d'images Supabase (WebP/AVIF, redimensionnement à la volée).
+## Installation & déploiement Supabase
 
-4. **Notifications & Formulaires (Edge Functions)**
-   - Déclencher l'envoi d'e-mails transactionnels (Resend / SMTP institutionnel) lors de la soumission des formulaires `/contact` et `/admissions`.
-   - Ajouter un anti-spam (Turnstile / hCaptcha) sur les formulaires publics.
+### 1. Prérequis locaux
+- Node.js 22 (voir `.nvmrc`)
+- Supabase CLI + Docker (pour l'environnement local et la suite RLS)
 
-5. **SEO avancé & Rendu**
-   - Générer dynamiquement `sitemap.xml` à partir des slugs de `programs` et `publications` publiés.
+### 2. Appliquer les migrations, le seed et les tests RLS
+
+```bash
+# Démarrage local Supabase
+supabase start
+
+# Application des migrations 0001 -> 0003 et du seed initial
+supabase db reset
+
+# Exécution de la suite d'assertions RLS (14 tests en transaction rollbackée)
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls.sql
+```
+
+Pour un projet distant :
+```bash
+supabase link --project-ref <PROJECT_REF>
+supabase db push
+# Importer le jeu de données initial (optionnel si base vierge)
+psql "$PRODUCTION_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
+```
+
+### 3. Déployer l'Edge Function `submit-message`
+
+```bash
+supabase secrets set \
+  TURNSTILE_SECRET_KEY="..." \
+  IP_HASH_SALT="$(openssl rand -hex 32)" \
+  ALLOWED_ORIGIN="https://votre-domaine.cm" \
+  NOTIFY_EMAIL_TO="admissions@votre-domaine.cm" \
+  NOTIFY_EMAIL_FROM="portail@votre-domaine.cm" \
+  RESEND_API_KEY="re_..."
+
+supabase functions deploy submit-message --no-verify-jwt
+```
+
+> `--no-verify-jwt` est requis car la fonction reçoit les soumissions des visiteurs anonymes ; la protection repose sur Turnstile, honeypot, CORS strict, Zod et rate-limiting IP.
+
+---
+
+## Création du premier administrateur & sécurité Auth
+
+1. Dans le tableau de bord **Supabase > Authentication > Providers > Email** :
+   - Désactivez les inscriptions publiques (**Disable Signups**) afin que seuls les membres invités puissent créer un compte.
+   - Activez **MFA (TOTP)** dans Authentication > Multi-Factor Authentication.
+   - Activez la protection **Captcha (Cloudflare Turnstile)** sur les endpoints Auth.
+2. Invitez le premier administrateur depuis **Authentication > Users > Invite user**.
+   - Le trigger `handle_new_auth_user()` crée automatiquement sa ligne dans `public.profiles` avec le rôle par défaut `editor`.
+3. Promouvez cet utilisateur au rôle `admin` depuis l'éditeur SQL Supabase (qui s'exécute en tant que `postgres`, autorisé par `guard_profile_role_change`) :
+
+```sql
+update public.profiles
+set role = 'admin', full_name = 'Nom du Recteur / DSI'
+where email = 'admin@votre-domaine.cm';
+```
+
+4. Les utilisateurs suivants invités reçoivent automatiquement le rôle `editor` et peuvent être promus ou révoqués uniquement par un `admin` existant (toute modification est enregistrée dans `public.audit_log`).
+
+---
+
+## Configuration e-mail (Resend SPF/DKIM ou SMTP)
+
+- **Resend (recommandé)** : ajoutez votre domaine dans Resend, publiez les enregistrements DNS **SPF**, **DKIM** et **DMARC** requis, puis renseignez `RESEND_API_KEY` et `NOTIFY_EMAIL_FROM` sur ce domaine vérifié.
+- **SMTP (secours)** : si `RESEND_API_KEY` n'est pas défini ou renvoie une erreur, `submit-message` tente automatiquement un envoi SMTP via `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` et `SMTP_PASS`.
+- Si aucun transport n'est configuré, la demande est tout de même enregistrée en base (`contact_messages`) afin qu'aucune candidature ne soit perdue.
+
+---
+
+## Développement local & vérifications
+
+```bash
+npm ci
+npm run lint                  # TypeScript strict (tsc --noEmit)
+node scripts/test-mappers.mjs # Tests unitaires des mappers et de la visibilité
+npm run build                 # Vite build + génération dist/sitemap.xml & dist/robots.txt
+```
+
+---
+
+## Sauvegarde et restauration PostgreSQL
+
+```bash
+# Sauvegarde logique complète (schéma public)
+pg_dump "$PRODUCTION_DB_URL" --schema=public --format=custom --file="backup_$(date +%Y%m%d).dump"
+
+# Restauration dans une base cible
+pg_restore --clean --if-exists --dbname="$TARGET_DB_URL" backup_YYYYMMDD.dump
+```
+
+Activez également les sauvegardes quotidiennes automatiques (et PITR si disponible) dans **Supabase > Database > Backups**.
+
+---
+
+## Notes opérationnelles (données personnelles & SEO SPA)
+
+- **Publications de type « Résultats / Admissions »** : évitez d'exposer publiquement des données personnelles complètes (nom complet + date de naissance + coordonnées). Privilégiez la publication par **numéro de matricule / code candidat** uniquement afin de limiter l'exposition de données personnelles.
+- **SEO d'une SPA Vite** : `npm run build` génère `dist/sitemap.xml` (avec `hreflang="fr"`, `"en"`, `"x-default"`) et `dist/robots.txt`, tandis que `usePageSEO` met à jour dynamiquement `<title>`, `description`, `canonical`, Open Graph absolu et JSON-LD `CollegeOrUniversity`. Pour les robots sociaux ne exécutant pas JavaScript (WhatsApp, Facebook, X/Twitter), seul le HTML statique de `index.html` est lu : si des aperçus sociaux dynamiques par article/formation deviennent prioritaires, ajoutez une couche SSR/prerender (ex. Worker Cloudflare ou Astro/Next.js).
+
+---
+
+## Checklist de mise en ligne (Go-Live)
+
+- [ ] Migrations `0001`, `0002`, `0003` appliquées et `supabase/tests/rls.sql` exécuté sans erreur.
+- [ ] `VITE_DEMO_MODE` absent ou défini à `false` dans Cloudflare Pages.
+- [ ] Désactiver le bandeau de démonstration : dans `/admin/parametres`, décocher **Mode démonstration** (ou exécuter `UPDATE public.site_settings SET is_demo = false WHERE id = 'default';`).
+- [ ] Supprimer tout compte de test dans Supabase Auth et vérifier qu'au moins un compte `admin` dispose de la MFA TOTP activée.
+- [ ] Vérifier `ALLOWED_ORIGIN`, `VITE_SITE_URL`, `TURNSTILE_SECRET_KEY`, `IP_HASH_SALT`, `NOTIFY_EMAIL_TO` et la délivrabilité e-mail (SPF/DKIM).
+- [ ] Tester le rechargement direct (F5) sur `/formations`, `/actualites/<slug>` et `/admin` (fallback SPA `_redirects`).
+- [ ] Vérifier les en-têtes HTTP (`Content-Security-Policy`, `X-Content-Type-Options`, `Strict-Transport-Security`, `X-Frame-Options`) sur l'URL Cloudflare Pages déployée.

@@ -6,6 +6,7 @@ import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
 import { SafeImage } from '../components/common/SafeImage';
+import { isPublicationPubliclyVisible } from '../utils/publicationVisibility';
 import type { HomeBlockId } from '../types/cms';
 
 export default function HomePage() {
@@ -14,7 +15,7 @@ export default function HomePage() {
 
   const { home, faculties, publications } = data;
 
-  const publishedItems = publications.filter((p) => p.status === 'published');
+  const publishedItems = publications.filter((p) => isPublicationPubliclyVisible(p));
   const featuredStories = publishedItems
     .filter((p) => p.featured || p.template === 'news')
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))

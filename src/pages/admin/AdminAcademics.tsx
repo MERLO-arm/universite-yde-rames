@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
-import { INSTITUTIONAL_IMAGES } from '../../data/content';
+import { INSTITUTIONAL_IMAGES } from '../../assets/institutionalImages';
 import { LocalizedInput } from '../../components/admin/LocalizedInput';
 import { ImageField } from '../../components/admin/ImageField';
 import type { Faculty, GovernanceMember, Program, ProgramLevel } from '../../types/cms';

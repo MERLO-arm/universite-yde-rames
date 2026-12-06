@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Eye, Plus, Save, Trash2, X } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
-import { INSTITUTIONAL_IMAGES } from '../../data/content';
+import { INSTITUTIONAL_IMAGES } from '../../assets/institutionalImages';
 import { LocalizedInput } from '../../components/admin/LocalizedInput';
 import { ImageField } from '../../components/admin/ImageField';
 import { SafeImage } from '../../components/common/SafeImage';
+import { sanitizeUrl } from '../../utils/sanitizeUrl';
 import type { Language, Publication, PublicationStatus, PublicationTemplate } from '../../types/cms';
 
 const TEMPLATES: PublicationTemplate[] = ['news', 'event', 'communique', 'call', 'results'];
@@ -89,8 +90,15 @@ export default function AdminPublications() {
     const finalPub: Publication = {
       ...editing,
       slug: editing.slug.trim() || slugify(editing.title.fr || editing.title.en),
+      imageUrl: sanitizeUrl(editing.imageUrl),
+      eventMeta: editing.eventMeta
+        ? {
+            ...editing.eventMeta,
+            registrationUrl: sanitizeUrl(editing.eventMeta.registrationUrl, { allowMailtoTel: true }) || undefined,
+          }
+        : undefined,
     };
-    await updateData((prev) => {
+    const res = await updateData((prev) => {
       const exists = prev.publications.some((p) => p.id === finalPub.id);
       return {
         ...prev,
@@ -99,7 +107,9 @@ export default function AdminPublications() {
           : [finalPub, ...prev.publications],
       };
     });
-    setEditing(null);
+    if (res.ok) {
+      setEditing(null);
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -194,6 +204,7 @@ export default function AdminPublications() {
                   <option value="draft">Brouillon</option>
                   <option value="scheduled">Planifié</option>
                   <option value="published">Publié</option>
+                  <option value="archived">Archivé</option>
                 </select>
               </div>
               <div>

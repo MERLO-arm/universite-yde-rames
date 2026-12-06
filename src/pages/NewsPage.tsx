@@ -5,6 +5,7 @@ import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
 import { SafeImage } from '../components/common/SafeImage';
+import { isPublicationPubliclyVisible } from '../utils/publicationVisibility';
 import type { PublicationTemplate } from '../types/cms';
 
 const TEMPLATES: Array<'ALL' | PublicationTemplate> = [
@@ -29,7 +30,7 @@ export default function NewsPage() {
   const published = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.publications
-      .filter((pub) => pub.status === 'published')
+      .filter((pub) => isPublicationPubliclyVisible(pub))
       .filter((pub) => (selectedTemplate === 'ALL' ? true : pub.template === selectedTemplate))
       .filter((pub) => {
         if (!q) return true;

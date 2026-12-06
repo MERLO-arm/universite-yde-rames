@@ -32,6 +32,7 @@ export interface ThemeColors {
 }
 
 export interface SiteSettings {
+  isDemo?: boolean;
   name: LocalizedText;
   shortName: string;
   motto: LocalizedText;
@@ -307,7 +308,7 @@ export type PublicationTemplate =
   | 'call'
   | 'results';
 
-export type PublicationStatus = 'draft' | 'scheduled' | 'published';
+export type PublicationStatus = 'draft' | 'scheduled' | 'published' | 'archived';
 
 export interface Publication {
   id: string;
@@ -359,6 +360,11 @@ export interface MediaItem {
   alt: LocalizedText;
   uploadedAt: string;
   dimensions?: string;
+  path?: string;
+  mime?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface LegalContent {
@@ -381,6 +387,11 @@ export interface ContactMessage {
   createdAt: string;
   read: boolean;
 }
+
+export type ContactSubmissionPayload = Omit<ContactMessage, 'id' | 'createdAt' | 'read'> & {
+  turnstileToken?: string;
+  honeypot?: string;
+};
 
 export interface SiteData {
   version: number;

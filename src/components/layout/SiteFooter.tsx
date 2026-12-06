@@ -3,11 +3,17 @@ import { Mail, MapPin, Phone, Shield } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
 import { UniversityCrest } from '../common/UniversityCrest';
+import { sanitizeEmail, sanitizeUrl } from '../../utils/sanitizeUrl';
 
 export function SiteFooter() {
   const { data, t, lang } = useSite();
   const { settings } = data;
   const currentYear = new Date().getFullYear();
+  const safeLinkedin = sanitizeUrl(settings.social.linkedin);
+  const safeTwitter = sanitizeUrl(settings.social.twitter);
+  const safeYoutube = sanitizeUrl(settings.social.youtube);
+  const safeFacebook = sanitizeUrl(settings.social.facebook);
+  const safeEmail = sanitizeEmail(settings.contact.email);
 
   return (
     <footer className="bg-[var(--color-primary)] text-[#F8F6F1] border-t border-[var(--color-accent)]/30">
@@ -34,23 +40,23 @@ export function SiteFooter() {
               {t(data.about.missionStatement)}
             </p>
             <div className="flex items-center gap-5 pt-2 text-xs text-white/70">
-              {settings.social.linkedin && (
-                <a href={settings.social.linkedin} target="_blank" rel="noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
+              {safeLinkedin && (
+                <a href={safeLinkedin} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
                   LinkedIn
                 </a>
               )}
-              {settings.social.twitter && (
-                <a href={settings.social.twitter} target="_blank" rel="noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
+              {safeTwitter && (
+                <a href={safeTwitter} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
                   X / Twitter
                 </a>
               )}
-              {settings.social.youtube && (
-                <a href={settings.social.youtube} target="_blank" rel="noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
+              {safeYoutube && (
+                <a href={safeYoutube} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
                   YouTube
                 </a>
               )}
-              {settings.social.facebook && (
-                <a href={settings.social.facebook} target="_blank" rel="noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
+              {safeFacebook && (
+                <a href={safeFacebook} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--color-accent)] transition-colors">
                   Facebook
                 </a>
               )}
@@ -133,9 +139,13 @@ export function SiteFooter() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-                <a href={`mailto:${settings.contact.email}`} className="hover:text-[var(--color-accent)] transition-colors">
-                  {settings.contact.email}
-                </a>
+                {safeEmail ? (
+                  <a href={`mailto:${safeEmail}`} className="hover:text-[var(--color-accent)] transition-colors">
+                    {safeEmail}
+                  </a>
+                ) : (
+                  <span>{settings.contact.email}</span>
+                )}
               </li>
             </ul>
           </div>

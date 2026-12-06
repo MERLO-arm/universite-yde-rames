@@ -5,13 +5,17 @@ import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
 import { SafeImage } from '../components/common/SafeImage';
+import { isPublicationPubliclyVisible } from '../utils/publicationVisibility';
+import { sanitizeEmail } from '../utils/sanitizeUrl';
 
 export default function PublicationDetailPage() {
   const { slug } = useParams();
   const { data, t, lang } = useSite();
   const [candidateFilter, setCandidateFilter] = useState('');
 
-  const pub = data.publications.find((p) => p.slug === slug);
+  const pub = data.publications.find(
+    (p) => p.slug === slug && isPublicationPubliclyVisible(p)
+  );
 
   usePageSEO({
     route: '/actualites',
@@ -200,13 +204,20 @@ export default function PublicationDetailPage() {
                 <div className="text-xs text-stone-500 uppercase tracking-wider">
                   {lang === 'fr' ? 'Transmission des dossiers' : 'Submission Email'}
                 </div>
-                <a
-                  href={`mailto:${pub.callMeta.submissionEmail}`}
-                  className="inline-flex items-center gap-1.5 text-[var(--color-primary)] font-medium hover:underline mt-1"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[var(--color-accent-dark)]" />
-                  <span>{pub.callMeta.submissionEmail}</span>
-                </a>
+                {(() => {
+                  const safeSubmissionEmail = sanitizeEmail(pub.callMeta.submissionEmail);
+                  return safeSubmissionEmail ? (
+                    <a
+                      href={`mailto:${safeSubmissionEmail}`}
+                      className="inline-flex items-center gap-1.5 text-[var(--color-primary)] font-medium hover:underline mt-1"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-[var(--color-accent-dark)]" />
+                      <span>{safeSubmissionEmail}</span>
+                    </a>
+                  ) : (
+                    <span className="text-stone-600 mt-1 block">{pub.callMeta.submissionEmail}</span>
+                  );
+                })()}
               </div>
             </div>
           </div>

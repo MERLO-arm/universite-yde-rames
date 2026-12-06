@@ -4,43 +4,12 @@ import { useSite } from '../../context/SiteContext';
 import { SafeImage } from '../../components/common/SafeImage';
 import { LocalizedInput } from '../../components/admin/LocalizedInput';
 
-/**
- * Compresses an uploaded image via an offscreen canvas so localStorage stays fast.
- */
-function compressImage(file: File): Promise<{ url: string; dimensions: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxWidth = 1280;
-        const scale = Math.min(1, maxWidth / img.naturalWidth);
-        const w = Math.round(img.naturalWidth * scale);
-        const h = Math.round(img.naturalHeight * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas unavailable'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve({ url: canvas.toDataURL('image/jpeg', 0.8), dimensions: `${w}×${h}` });
-      };
-      img.onerror = reject;
-      img.src = String(reader.result);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
 export default function AdminMedia() {
-  const { data, updateData } = useSite();
+  const { data, updateData, uploadMediaFile } = useSite();
   const [selectedId, setSelectedId] = useState<string | null>(data.media[0]?.id ?? null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const selected = data.media.find((m) => m.id === selectedId) || null;
 
@@ -48,20 +17,19 @@ export default function AdminMedia() {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setUploading(true);
+    setUploadError(null);
     try {
       for (const file of Array.from(files)) {
-        const { url, dimensions } = await compressImage(file);
-        const newItem = {
-          id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          url,
-          filename: file.name,
-          alt: { fr: file.name.replace(/\.[^.]+$/, ''), en: file.name.replace(/\.[^.]+$/, '') },
-          uploadedAt: new Date().toISOString().slice(0, 10),
-          dimensions,
-        };
-        await updateData((prev) => ({ ...prev, media: [newItem, ...prev.media] }));
-        setSelectedId(newItem.id);
+        const cleanLabel = file.name.replace(/\.[^.]+$/, '');
+        const uploaded = await uploadMediaFile(file, { fr: cleanLabel, en: cleanLabel });
+        setSelectedId(uploaded.id);
       }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de téléverser cette image (formats acceptés : JPEG, PNG, WebP, max 5 Mo).'
+      );
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -79,11 +47,11 @@ export default function AdminMedia() {
   };
 
   const handleDelete = async (id: string) => {
-    await updateData((prev) => ({
+    const res = await updateData((prev) => ({
       ...prev,
       media: prev.media.filter((m) => m.id !== id),
     }));
-    if (selectedId === id) setSelectedId(null);
+    if (res.ok && selectedId === id) setSelectedId(null);
   };
 
   return (
@@ -94,19 +62,39 @@ export default function AdminMedia() {
           <h1 className="font-serif text-3xl font-semibold text-[var(--color-primary)] mt-1">
             Médiathèque ({data.media.length})
           </h1>
+          <p className="text-xs text-stone-500 mt-1">
+            Formats acceptés : JPEG, PNG, WebP (5 Mo max, redimensionnés automatiquement en WebP ≤ 1920 px).
+          </p>
         </div>
         <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] cursor-pointer whitespace-nowrap">
           <Upload className="w-3.5 h-3.5" />
-          <span>{uploading ? 'Importation...' : 'Téléverser des images'}</span>
+          <span>{uploading ? 'Téléversement...' : 'Téléverser des images'}</span>
           <input
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             multiple
+            disabled={uploading}
             onChange={handleUpload}
             className="sr-only"
           />
         </label>
       </div>
+
+      {uploadError && (
+        <div
+          role="alert"
+          className="p-4 bg-red-50 border border-red-200 text-xs text-red-800 flex items-center justify-between gap-3"
+        >
+          <span>{uploadError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Fermer
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Grid */}
@@ -155,7 +143,7 @@ export default function AdminMedia() {
                   {selected.filename}
                 </div>
                 <div className="text-xs font-mono-tabular text-stone-500 mt-0.5">
-                  {selected.dimensions} · Ajoutée le {selected.uploadedAt}
+                  {selected.dimensions || 'Image'} · Ajoutée le {selected.uploadedAt}
                 </div>
               </div>
 

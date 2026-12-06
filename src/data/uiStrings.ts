@@ -81,6 +81,7 @@ export const UI_STRINGS = {
     draft: { fr: 'Brouillon', en: 'Draft' },
     scheduled: { fr: 'Planifié', en: 'Scheduled' },
     published: { fr: 'Publié', en: 'Published' },
+    archived: { fr: 'Archivé', en: 'Archived' },
   } as Record<PublicationStatus, Record<Language, string>>,
   alertSeverity: {
     info: { fr: 'Information', en: 'Information' },

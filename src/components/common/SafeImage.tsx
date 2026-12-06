@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { BookOpen } from 'lucide-react';
+import { INSTITUTIONAL_RESPONSIVE_MAP } from '../../assets/institutionalImages';
+import { isDemoMode } from '../../lib/supabase';
+import { sanitizeUrl } from '../../utils/sanitizeUrl';
 
 interface SafeImageProps {
   src?: string;
+  srcSet?: string;
+  sizes?: string;
+  width?: number;
+  height?: number;
   alt: string;
   className?: string;
   priority?: boolean;
@@ -11,20 +18,26 @@ interface SafeImageProps {
 
 /**
  * Resilient institutional image component:
- * - Lazy-loaded by default (eager for above-the-fold hero via priority=true)
- * - referrerPolicy="no-referrer"
- * - Graceful architectural fallback container if src is empty or fails to load
+ * - Sanitizes URL on render (allows https:// and single-slash relative assets; blocks javascript:)
+ * - Automatically attaches responsive WebP srcSet, sizes, and intrinsic width/height for built-in assets
+ * - Lazy-loaded by default (eager + fetchPriority="high" for above-the-fold hero via priority=true)
+ * - Graceful architectural fallback container if src is empty, rejected, or fails to load
  */
 export function SafeImage({
   src,
+  srcSet,
+  sizes,
+  width,
+  height,
   alt,
   className = 'w-full h-full object-cover',
   priority = false,
   fallbackLabel,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
+  const safeSrc = sanitizeUrl(src, { allowDataImage: isDemoMode });
 
-  if (!src || failed) {
+  if (!safeSrc || failed) {
     return (
       <div
         role="img"
@@ -39,12 +52,29 @@ export function SafeImage({
     );
   }
 
+  const responsive = INSTITUTIONAL_RESPONSIVE_MAP[safeSrc];
+  const resolvedSrcSet = srcSet ?? responsive?.srcSet;
+  const resolvedSizes =
+    sizes ??
+    (resolvedSrcSet
+      ? priority
+        ? '100vw'
+        : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 900px'
+      : undefined);
+  const resolvedWidth = width ?? responsive?.width;
+  const resolvedHeight = height ?? responsive?.height;
+
   return (
     <img
-      src={src}
+      src={safeSrc}
+      srcSet={resolvedSrcSet}
+      sizes={resolvedSizes}
+      width={resolvedWidth}
+      height={resolvedHeight}
       alt={alt}
       loading={priority ? 'eager' : 'lazy'}
       decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : undefined}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

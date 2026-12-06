@@ -4,6 +4,7 @@ import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
 import { SafeImage } from '../components/common/SafeImage';
+import { TurnstileWidget, isTurnstileEnabled } from '../components/common/TurnstileWidget';
 
 export default function AdmissionsPage() {
   const { data, t, lang, submitPublicMessage } = useSite();
@@ -17,29 +18,63 @@ export default function AdmissionsPage() {
     phone: '',
     programInterest: data.programs[0] ? t(data.programs[0].title) : '',
     message: '',
+    honeypot: '',
   });
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.fullName.trim() || !formState.email.trim()) return;
-    await submitPublicMessage({
-      source: 'admissions',
-      fullName: formState.fullName.trim(),
-      email: formState.email.trim(),
-      phone: formState.phone.trim(),
-      subject: `Demande d'admission — ${formState.programInterest}`,
-      programInterest: formState.programInterest,
-      message: formState.message.trim(),
-    });
-    setSubmitted(true);
-    setFormState({
-      fullName: '',
-      email: '',
-      phone: '',
-      programInterest: data.programs[0] ? t(data.programs[0].title) : '',
-      message: '',
-    });
+    setSubmitError(null);
+    if (!formState.fullName.trim() || !formState.email.trim() || !formState.message.trim()) return;
+    if (isTurnstileEnabled && !turnstileToken) {
+      setSubmitError(
+        lang === 'fr'
+          ? 'Veuillez valider la vérification anti-spam avant d’envoyer votre demande.'
+          : 'Please complete the anti-spam check before submitting.'
+      );
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const selectedProgram =
+        formState.programInterest || (data.programs[0] ? t(data.programs[0].title) : '');
+      await submitPublicMessage({
+        source: 'admissions',
+        fullName: formState.fullName.trim(),
+        email: formState.email.trim(),
+        phone: formState.phone.trim(),
+        subject: `Demande d'admission — ${selectedProgram}`,
+        programInterest: selectedProgram,
+        message: formState.message.trim(),
+        turnstileToken,
+        honeypot: formState.honeypot,
+      });
+      setSubmitted(true);
+      setFormState({
+        fullName: '',
+        email: '',
+        phone: '',
+        programInterest: data.programs[0] ? t(data.programs[0].title) : '',
+        message: '',
+        honeypot: '',
+      });
+      setTurnstileReset((n) => n + 1);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : lang === 'fr'
+            ? 'Une erreur est survenue lors de l’envoi. Veuillez réessayer.'
+            : 'An error occurred while submitting your inquiry. Please try again.'
+      );
+      setTurnstileReset((n) => n + 1);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -209,25 +244,28 @@ export default function AdmissionsPage() {
             <div className="divide-y divide-stone-300 border-b border-stone-300">
               {admissions.faqs.map((faq) => {
                 const isOpen = openFaqId === faq.id;
+                const panelId = `faq-panel-${faq.id}`;
                 return (
                   <div key={faq.id}>
                     <button
                       type="button"
                       onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
                       aria-expanded={isOpen}
+                      aria-controls={panelId}
                       className="w-full py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
                     >
                       <span className="font-serif text-lg font-medium text-[var(--color-primary)]">
                         {t(faq.question)}
                       </span>
                       <ChevronDown
+                        aria-hidden="true"
                         className={`w-5 h-5 text-[var(--color-accent-dark)] shrink-0 transition-transform duration-150 ${
                           isOpen ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="pb-5 text-sm text-stone-700 leading-relaxed">
+                      <div id={panelId} className="pb-5 text-sm text-stone-700 leading-relaxed">
                         {t(faq.answer)}
                       </div>
                     )}
@@ -249,7 +287,11 @@ export default function AdmissionsPage() {
             </p>
 
             {submitted ? (
-              <div className="mt-6 p-6 bg-white border border-stone-200 flex items-start gap-3">
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-6 p-6 bg-white border border-stone-200 flex items-start gap-3"
+              >
                 <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div>
                   <p className="text-sm font-semibold text-[var(--color-primary)]">
@@ -269,6 +311,23 @@ export default function AdmissionsPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="adm-website">Website</label>
+                  <input
+                    id="adm-website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={formState.honeypot}
+                    onChange={(e) => setFormState((s) => ({ ...s, honeypot: e.target.value }))}
+                  />
+                </div>
+                {submitError && (
+                  <div role="alert" className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">
+                    {submitError}
+                  </div>
+                )}
                 <div>
                   <label htmlFor="adm-name" className="block text-xs font-semibold text-stone-700 mb-1.5">
                     {lang === 'fr' ? 'Nom complet *' : 'Full name *'}
@@ -277,6 +336,8 @@ export default function AdmissionsPage() {
                     id="adm-name"
                     type="text"
                     required
+                    minLength={2}
+                    maxLength={160}
                     value={formState.fullName}
                     onChange={(e) => setFormState((s) => ({ ...s, fullName: e.target.value }))}
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -291,6 +352,7 @@ export default function AdmissionsPage() {
                       id="adm-email"
                       type="email"
                       required
+                      maxLength={254}
                       value={formState.email}
                       onChange={(e) => setFormState((s) => ({ ...s, email: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -303,6 +365,7 @@ export default function AdmissionsPage() {
                     <input
                       id="adm-phone"
                       type="tel"
+                      maxLength={40}
                       value={formState.phone}
                       onChange={(e) => setFormState((s) => ({ ...s, phone: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -334,16 +397,28 @@ export default function AdmissionsPage() {
                     id="adm-msg"
                     rows={4}
                     required
+                    minLength={10}
+                    maxLength={5000}
                     value={formState.message}
                     onChange={(e) => setFormState((s) => ({ ...s, message: e.target.value }))}
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
                   />
                 </div>
+                <TurnstileWidget
+                  lang={lang}
+                  resetSignal={turnstileReset}
+                  onToken={setTurnstileToken}
+                />
                 <button
                   type="submit"
-                  className="w-full py-3 px-6 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] transition-colors cursor-pointer"
+                  disabled={submitting}
+                  className="w-full py-3 px-6 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  {t(UI_STRINGS.common.submit)}
+                  {submitting
+                    ? lang === 'fr'
+                      ? 'Envoi en cours...'
+                      : 'Sending...'
+                    : t(UI_STRINGS.common.submit)}
                 </button>
               </form>
             )}

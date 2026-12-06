@@ -20,6 +20,10 @@ export function SiteHeader() {
   const [openMega, setOpenMega] = useState<MegaKey>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+  const navRefs = useRef<Array<HTMLElement | null>>([]);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const mobileTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCloseRef = useRef<HTMLButtonElement | null>(null);
 
   // Close menus on route change
   useEffect(() => {
@@ -27,12 +31,18 @@ export function SiteHeader() {
     setMobileOpen(false);
   }, [location.pathname, location.hash]);
 
-  // Close mega-menu on Escape or outside click
+  // Close mega-menu or mobile dialog on Escape or outside click and restore focus
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenMega(null);
-        setMobileOpen(false);
+        if (openMega) {
+          setOpenMega(null);
+          lastTriggerRef.current?.focus();
+        }
+        if (mobileOpen) {
+          setMobileOpen(false);
+          mobileTriggerRef.current?.focus();
+        }
       }
     };
     const onClickOutside = (e: MouseEvent) => {
@@ -46,11 +56,14 @@ export function SiteHeader() {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onClickOutside);
     };
-  }, []);
+  }, [openMega, mobileOpen]);
 
-  // Lock body scroll when mobile fullscreen menu is open
+  // Lock body scroll and move focus into mobile dialog when opened
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? 'hidden' : '';
+    if (mobileOpen) {
+      mobileCloseRef.current?.focus();
+    }
     return () => {
       document.body.style.overflow = '';
     };
@@ -59,8 +72,18 @@ export function SiteHeader() {
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
 
-  const toggleMega = (key: MegaKey) => {
+  const toggleMega = (key: MegaKey, triggerEl?: HTMLElement | null) => {
+    if (triggerEl) lastTriggerRef.current = triggerEl;
     setOpenMega((prev) => (prev === key ? null : key));
+  };
+
+  const handleDesktopNavKeyDown = (index: number, e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const total = 5;
+      const nextIndex = e.key === 'ArrowRight' ? (index + 1) % total : (index - 1 + total) % total;
+      navRefs.current[nextIndex]?.focus();
+    }
   };
 
   return (
@@ -95,9 +118,14 @@ export function SiteHeader() {
         {/* Zone 2: 5 Concise Single-Line Desktop Nav Links */}
         <nav aria-label="Navigation principale" className="hidden lg:flex items-center gap-7">
           <button
+            ref={(el) => {
+              navRefs.current[0] = el;
+            }}
             type="button"
-            onClick={() => toggleMega('about')}
+            onClick={(e) => toggleMega('about', e.currentTarget)}
+            onKeyDown={(e) => handleDesktopNavKeyDown(0, e)}
             aria-expanded={openMega === 'about'}
+            aria-controls="mega-menu-panel"
             className={`inline-flex items-center gap-1 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer ${
               isActive('/a-propos') || openMega === 'about'
                 ? 'border-[var(--color-accent)] text-[var(--color-primary)]'
@@ -113,9 +141,14 @@ export function SiteHeader() {
           </button>
 
           <button
+            ref={(el) => {
+              navRefs.current[1] = el;
+            }}
             type="button"
-            onClick={() => toggleMega('programs')}
+            onClick={(e) => toggleMega('programs', e.currentTarget)}
+            onKeyDown={(e) => handleDesktopNavKeyDown(1, e)}
             aria-expanded={openMega === 'programs'}
+            aria-controls="mega-menu-panel"
             className={`inline-flex items-center gap-1 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer ${
               isActive('/formations') || openMega === 'programs'
                 ? 'border-[var(--color-accent)] text-[var(--color-primary)]'
@@ -131,9 +164,14 @@ export function SiteHeader() {
           </button>
 
           <button
+            ref={(el) => {
+              navRefs.current[2] = el;
+            }}
             type="button"
-            onClick={() => toggleMega('admissions')}
+            onClick={(e) => toggleMega('admissions', e.currentTarget)}
+            onKeyDown={(e) => handleDesktopNavKeyDown(2, e)}
             aria-expanded={openMega === 'admissions'}
+            aria-controls="mega-menu-panel"
             className={`inline-flex items-center gap-1 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer ${
               isActive('/admissions') || openMega === 'admissions'
                 ? 'border-[var(--color-accent)] text-[var(--color-primary)]'
@@ -149,9 +187,14 @@ export function SiteHeader() {
           </button>
 
           <button
+            ref={(el) => {
+              navRefs.current[3] = el;
+            }}
             type="button"
-            onClick={() => toggleMega('research')}
+            onClick={(e) => toggleMega('research', e.currentTarget)}
+            onKeyDown={(e) => handleDesktopNavKeyDown(3, e)}
             aria-expanded={openMega === 'research'}
+            aria-controls="mega-menu-panel"
             className={`inline-flex items-center gap-1 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer ${
               isActive('/recherche-vie-etudiante') || openMega === 'research'
                 ? 'border-[var(--color-accent)] text-[var(--color-primary)]'
@@ -167,8 +210,12 @@ export function SiteHeader() {
           </button>
 
           <Link
+            ref={(el) => {
+              navRefs.current[4] = el;
+            }}
             to="/actualites"
             onClick={() => setOpenMega(null)}
+            onKeyDown={(e) => handleDesktopNavKeyDown(4, e)}
             className={`py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 ${
               isActive('/actualites')
                 ? 'border-[var(--color-accent)] text-[var(--color-primary)]'
@@ -199,9 +246,11 @@ export function SiteHeader() {
           </Link>
 
           <button
+            ref={mobileTriggerRef}
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-label={t(UI_STRINGS.nav.menu)}
+            aria-expanded={mobileOpen}
             className="lg:hidden inline-flex items-center justify-center w-11 h-11 text-[var(--color-primary)] hover:bg-stone-200/60 transition-colors cursor-pointer"
           >
             <Menu className="w-6 h-6" />
@@ -213,6 +262,7 @@ export function SiteHeader() {
       <AnimatePresence>
         {openMega && (
           <motion.div
+            id="mega-menu-panel"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
@@ -437,8 +487,12 @@ export function SiteHeader() {
                 </span>
               </Link>
               <button
+                ref={mobileCloseRef}
                 type="button"
-                onClick={() => setMobileOpen(false)}
+                onClick={() => {
+                  setMobileOpen(false);
+                  mobileTriggerRef.current?.focus();
+                }}
                 aria-label={t(UI_STRINGS.nav.close)}
                 className="w-11 h-11 inline-flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
               >

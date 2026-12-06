@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { ArrowRight, Check, Mail, Trash2 } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
 import type { AdminSection } from './AdminShell';
+
+type MessageFilter = 'all' | 'unread' | 'contact' | 'admissions';
 
 export default function AdminDashboard({
   onNavigate,
@@ -9,11 +12,19 @@ export default function AdminDashboard({
   onNavigate: (section: AdminSection) => void;
 }) {
   const { data, updateData, authUser } = useSite();
+  const [msgFilter, setMsgFilter] = useState<MessageFilter>('all');
 
   const publishedCount = data.publications.filter((p) => p.status === 'published').length;
   const draftCount = data.publications.filter((p) => p.status !== 'published').length;
   const activeAlertsCount = data.alerts.filter((a) => a.active).length;
   const unreadMessages = data.messages.filter((m) => !m.read).length;
+
+  const filteredMessages = data.messages.filter((m) => {
+    if (msgFilter === 'unread') return !m.read;
+    if (msgFilter === 'contact') return m.source === 'contact';
+    if (msgFilter === 'admissions') return m.source === 'admissions';
+    return true;
+  });
 
   const markMessageRead = async (id: string) => {
     await updateData((prev) => ({
@@ -155,19 +166,44 @@ export default function AdminDashboard({
 
         {/* Public Form Messages Inbox */}
         <div className="lg:col-span-5 bg-white border border-stone-200">
-          <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
-            <h2 className="font-serif text-lg font-semibold text-[var(--color-primary)]">
-              Demandes reçues ({data.messages.length})
-            </h2>
-            <Mail className="w-4 h-4 text-stone-400" />
+          <div className="px-6 py-4 border-b border-stone-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-lg font-semibold text-[var(--color-primary)]">
+                Demandes reçues ({data.messages.length})
+              </h2>
+              <Mail className="w-4 h-4 text-stone-400" />
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'all', label: 'Tous' },
+                  { id: 'unread', label: `Non lus (${unreadMessages})` },
+                  { id: 'contact', label: 'Contact' },
+                  { id: 'admissions', label: 'Admissions' },
+                ] as Array<{ id: MessageFilter; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMsgFilter(tab.id)}
+                  className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                    msgFilter === tab.id
+                      ? 'bg-[var(--color-primary)] text-white'
+                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
-          {data.messages.length === 0 ? (
+          {filteredMessages.length === 0 ? (
             <div className="p-8 text-center text-xs text-stone-500">
-              Aucun message reçu pour le moment.
+              Aucun message dans cette vue.
             </div>
           ) : (
             <div className="divide-y divide-stone-200 max-h-[420px] overflow-y-auto">
-              {data.messages.map((msg) => (
+              {filteredMessages.map((msg) => (
                 <div
                   key={msg.id}
                   className={`p-5 ${msg.read ? 'bg-white' : 'bg-stone-50'}`}
@@ -193,19 +229,23 @@ export default function AdminDashboard({
                           type="button"
                           onClick={() => markMessageRead(msg.id)}
                           title="Marquer comme lu"
+                          aria-label="Marquer comme lu"
                           className="p-1.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => deleteMessage(msg.id)}
-                        title="Supprimer"
-                        className="p-1.5 text-stone-400 hover:text-red-700 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {authUser?.role === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => deleteMessage(msg.id)}
+                          title="Supprimer (Administrateur)"
+                          aria-label="Supprimer ce message"
+                          className="p-1.5 text-stone-400 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="text-xs font-medium text-stone-800 mt-2">{msg.subject}</div>

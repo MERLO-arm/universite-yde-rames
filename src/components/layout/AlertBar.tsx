@@ -4,12 +4,69 @@ import { AlertCircle, AlertTriangle, ArrowRight, Info, X } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
 import type { AlertItem } from '../../types/cms';
+import { sanitizeUrl } from '../../utils/sanitizeUrl';
+
+/**
+ * Computes current YYYY-MM-DD in Africa/Douala (UTC+1) to align with the PostgreSQL RLS policy.
+ */
+function getTodayInYaounde(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Douala',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // fallback below
+  }
+  return new Date().toISOString().slice(0, 10);
+}
 
 function isWithinDateWindow(alert: AlertItem): boolean {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayInYaounde();
   if (alert.startDate && today < alert.startDate) return false;
   if (alert.endDate && today > alert.endDate) return false;
   return true;
+}
+
+function AlertCtaLink({
+  href,
+  label,
+  className,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  className: string;
+  onClick?: () => void;
+}) {
+  const safe = sanitizeUrl(href, { allowMailtoTel: true });
+  if (!safe) return null;
+  if (safe.startsWith('/')) {
+    return (
+      <Link to={safe} onClick={onClick} className={className}>
+        <span>{label}</span>
+        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+      </Link>
+    );
+  }
+  return (
+    <a
+      href={safe}
+      target={safe.startsWith('https://') ? '_blank' : undefined}
+      rel={safe.startsWith('https://') ? 'noopener noreferrer' : undefined}
+      onClick={onClick}
+      className={className}
+    >
+      <span>{label}</span>
+      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+    </a>
+  );
 }
 
 /**
@@ -51,6 +108,18 @@ export function AlertBar() {
     const timer = window.setTimeout(() => setPopupReady(true), 1200);
     return () => window.clearTimeout(timer);
   }, [popupAlert]);
+
+  // Close popup modal on Escape key for WCAG 2.2 AA keyboard accessibility
+  useEffect(() => {
+    if (!popupAlert || !popupReady) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPopupDismissed((prev) => [...prev, popupAlert.id]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [popupAlert, popupReady]);
 
   const primaryAlert = activeAlerts[0];
 
@@ -97,13 +166,11 @@ export function AlertBar() {
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 {primaryAlert.ctaLink && primaryAlert.ctaLabel && (
-                  <Link
-                    to={primaryAlert.ctaLink}
+                  <AlertCtaLink
+                    href={primaryAlert.ctaLink}
+                    label={t(primaryAlert.ctaLabel)}
                     className="inline-flex items-center gap-1 font-medium underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
-                  >
-                    <span>{t(primaryAlert.ctaLabel)}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+                  />
                 )}
                 <button
                   type="button"
@@ -160,14 +227,12 @@ export function AlertBar() {
                 {t(UI_STRINGS.nav.close)}
               </button>
               {popupAlert.ctaLink && popupAlert.ctaLabel && (
-                <Link
-                  to={popupAlert.ctaLink}
+                <AlertCtaLink
+                  href={popupAlert.ctaLink}
+                  label={t(popupAlert.ctaLabel)}
                   onClick={() => setPopupDismissed((prev) => [...prev, popupAlert.id])}
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] transition-colors"
-                >
-                  <span>{t(popupAlert.ctaLabel)}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
+                />
               )}
             </div>
           </div>

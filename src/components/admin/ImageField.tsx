@@ -2,14 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Crop, Image as ImageIcon, Upload, X } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { SafeImage } from '../common/SafeImage';
+import { detectImageMimeFromMagicBytes, MAX_IMAGE_BYTES } from '../../utils/fileUpload';
+import { isValidSafeUrl, sanitizeUrl } from '../../utils/sanitizeUrl';
 
 type AspectOption = '16:9' | '4:3' | '3:4' | '1:1';
 
 const ASPECT_MAP: Record<AspectOption, { w: number; h: number }> = {
-  '16:9': { w: 960, h: 540 },
-  '4:3': { w: 800, h: 600 },
-  '3:4': { w: 600, h: 800 },
-  '1:1': { w: 640, h: 640 },
+  '16:9': { w: 1280, h: 720 },
+  '4:3': { w: 1024, h: 768 },
+  '3:4': { w: 768, h: 1024 },
+  '1:1': { w: 800, h: 800 },
 };
 
 interface ImageFieldProps {
@@ -21,11 +23,11 @@ interface ImageFieldProps {
 }
 
 /**
- * Full-featured Admin image selector with:
+ * Admin image selector with:
  * - Current preview
  * - Pick from existing Media Library
- * - Local file upload + interactive HTML5 Canvas Cropper (aspect ratio, zoom, X/Y offset)
- * - Automatic persistence to Media Library (compressed JPEG so localStorage stays lightweight)
+ * - Local file upload (magic-bytes + 5 MiB check) + HTML5 Canvas Cropper (WebP export)
+ * - Direct upload to Supabase Storage `campus-media` via `uploadMediaFile`
  */
 export function ImageField({
   label,
@@ -34,19 +36,23 @@ export function ImageField({
   defaultAspect = '16:9',
   disabled = false,
 }: ImageFieldProps) {
-  const { data, updateData } = useSite();
+  const { data, uploadMediaFile } = useSite();
   const [modalOpen, setModalOpen] = useState(false);
   const [tab, setTab] = useState<'library' | 'crop'>('library');
   const [rawSrc, setRawSrc] = useState<string | null>(null);
-  const [filename, setFilename] = useState('image-recadree.jpg');
+  const [filename, setFilename] = useState('image-recadree.webp');
   const [aspect, setAspect] = useState<AspectOption>(defaultAspect);
   const [zoom, setZoom] = useState(1);
   const [offsetX, setOffsetX] = useState(0);
   const [offsetY, setOffsetY] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const loadedImgRef = useRef<HTMLImageElement | null>(null);
 
   const openCropForUrl = (url: string, name: string) => {
+    setUploadError(null);
     setRawSrc(url);
     setFilename(name);
     setZoom(1);
@@ -55,16 +61,25 @@ export function ImageField({
     setTab('crop');
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        openCropForUrl(reader.result, file.name);
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploadError(null);
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      setUploadError('Fichier trop volumineux : la limite est de 5 Mo.');
+      return;
+    }
+
+    const detected = await detectImageMimeFromMagicBytes(file);
+    if (!detected) {
+      setUploadError('Format refusé : seuls les fichiers JPEG, PNG ou WebP valides sont acceptés.');
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    openCropForUrl(objectUrl, file.name);
   };
 
   // Draw live crop preview onto canvas
@@ -75,6 +90,9 @@ export function ImageField({
     img.onload = () => {
       loadedImgRef.current = img;
       drawCanvas(img);
+    };
+    img.onerror = () => {
+      setUploadError('Impossible de charger cette image pour le recadrage.');
     };
     img.src = rawSrc;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,23 +132,37 @@ export function ImageField({
   const handleSaveCropped = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-    await updateData((prev) => ({
-      ...prev,
-      media: [
-        {
-          id: `media-${Date.now()}`,
-          url: dataUrl,
-          filename: filename.replace(/\.[^.]+$/, '') + `-${aspect.replace(':', 'x')}.jpg`,
-          alt: { fr: label, en: label },
-          uploadedAt: new Date().toISOString().slice(0, 10),
-          dimensions: aspect,
-        },
-        ...prev.media,
-      ],
-    }));
-    onChange(dataUrl);
-    setModalOpen(false);
+    setSaving(true);
+    setUploadError(null);
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/webp', 0.85)
+      );
+      if (!blob) throw new Error('Impossible de générer le fichier recadré.');
+      const baseName = filename.replace(/\.[^.]+$/, '') + `-${aspect.replace(':', 'x')}.webp`;
+      const croppedFile = new File([blob], baseName, { type: blob.type || 'image/webp' });
+      const uploaded = await uploadMediaFile(croppedFile, { fr: label, en: label });
+      onChange(uploaded.url);
+      setModalOpen(false);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Erreur lors du téléversement.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUrlInputChange = (nextVal: string) => {
+    if (!nextVal.trim()) {
+      setUrlError(null);
+      onChange('');
+      return;
+    }
+    if (!isValidSafeUrl(nextVal)) {
+      setUrlError('URL refusée : utilisez une adresse https:// ou un chemin interne /...');
+      return;
+    }
+    setUrlError(null);
+    onChange(sanitizeUrl(nextVal));
   };
 
   return (
@@ -145,15 +177,21 @@ export function ImageField({
             type="text"
             disabled={disabled}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="URL ou image de la médiathèque"
+            onChange={(e) => handleUrlInputChange(e.target.value)}
+            placeholder="URL https:// ou image de la médiathèque"
             className="w-full px-2.5 py-1.5 text-xs font-mono-tabular bg-stone-50 border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
           />
+          {urlError && (
+            <p role="alert" className="text-[11px] text-red-700">
+              {urlError}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={disabled}
               onClick={() => {
+                setUploadError(null);
                 setTab('library');
                 setModalOpen(true);
               }}
@@ -167,7 +205,7 @@ export function ImageField({
                 type="button"
                 disabled={disabled}
                 onClick={() => {
-                  openCropForUrl(value, 'image-recadree.jpg');
+                  openCropForUrl(value, 'image-recadree.webp');
                   setModalOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-700 hover:border-[var(--color-primary)] disabled:opacity-50 cursor-pointer"
@@ -220,14 +258,29 @@ export function ImageField({
             </div>
 
             <div className="p-6 overflow-y-auto flex-1">
+              {uploadError && (
+                <div
+                  role="alert"
+                  className="mb-4 p-3 bg-red-50 border border-red-200 text-xs text-red-800 flex items-center justify-between gap-2"
+                >
+                  <span>{uploadError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setUploadError(null)}
+                    className="underline cursor-pointer shrink-0"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              )}
               {tab === 'library' ? (
                 <div className="space-y-4">
                   <label className="flex items-center justify-center gap-2 p-4 border border-dashed border-stone-400 bg-stone-50 hover:bg-stone-100 cursor-pointer text-xs font-medium text-stone-700">
                     <Upload className="w-4 h-4 text-[var(--color-accent-dark)]" />
-                    <span>Téléverser une image depuis votre ordinateur (recadrage inclus)</span>
+                    <span>Téléverser une image JPEG, PNG ou WebP (max 5 Mo, recadrage inclus)</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleFileUpload}
                       className="sr-only"
                     />
@@ -279,10 +332,10 @@ export function ImageField({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium border border-stone-300 bg-stone-50 hover:bg-stone-100 cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Choisir un fichier local</span>
+                      <span>Choisir un fichier local (JPEG/PNG/WebP)</span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         onChange={handleFileUpload}
                         className="sr-only"
                       />
@@ -359,10 +412,13 @@ export function ImageField({
                         </div>
                         <button
                           type="button"
+                          disabled={saving}
                           onClick={handleSaveCropped}
-                          className="w-full py-2.5 px-4 text-xs font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] cursor-pointer"
+                          className="w-full py-2.5 px-4 text-xs font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] disabled:opacity-60 cursor-pointer"
                         >
-                          Appliquer & Ajouter à la médiathèque
+                          {saving
+                            ? 'Téléversement en cours...'
+                            : 'Appliquer & Ajouter à la médiathèque'}
                         </button>
                       </div>
                     </div>

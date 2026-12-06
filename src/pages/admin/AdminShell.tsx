@@ -35,10 +35,34 @@ export type AdminSection =
   | 'settings';
 
 export default function AdminShell() {
-  const { data, t, authUser, logout, resetDemoData, storageWarning, clearStorageWarning } = useSite();
+  const {
+    data,
+    t,
+    authUser,
+    authChecking,
+    logout,
+    resetDemoData,
+    storageWarning,
+    clearStorageWarning,
+    isSupabaseMode,
+    isDemoEnv,
+  } = useSite();
   const [section, setSection] = useState<AdminSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center p-6">
+        <div className="text-center space-y-2">
+          <div className="font-serif text-lg text-[var(--color-primary)]">
+            Vérification de la session...
+          </div>
+          <p className="text-xs text-stone-500">Espace d’administration sécurisé</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!authUser) {
     return <AdminLogin />;
@@ -66,45 +90,53 @@ export default function AdminShell() {
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900 flex flex-col">
-      {/* Persistent Admin Demonstration Content Banner */}
+      {/* Persistent Admin Environment Banner */}
       <div className="bg-[var(--color-primary)] text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-accent)]/40">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-[var(--color-accent)] uppercase tracking-wider">
-            Contenu de démonstration
+            {isSupabaseMode
+              ? data.settings.isDemo
+                ? 'Contenu de démonstration'
+                : 'Administration CMS'
+              : 'Mode démonstration local'}
           </span>
           <span aria-hidden="true">·</span>
           <span className="text-white/85">
-            Toute modification est enregistrée en localStorage et appliquée immédiatement sur le site public.
+            {isSupabaseMode
+              ? 'Modifications synchronisées sur Supabase et appliquées au site public.'
+              : 'Modifications enregistrées localement (mode démo).'}
           </span>
         </div>
         <div className="flex items-center gap-4">
-          {confirmReset ? (
-            <span className="inline-flex items-center gap-2">
-              <span className="text-amber-200">Réinitialiser ?</span>
+          {!isSupabaseMode && isDemoEnv && (
+            confirmReset ? (
+              <span className="inline-flex items-center gap-2">
+                <span className="text-amber-200">Réinitialiser ?</span>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="underline font-semibold text-white cursor-pointer"
+                >
+                  Confirmer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="text-white/70 hover:text-white cursor-pointer"
+                >
+                  Annuler
+                </button>
+              </span>
+            ) : (
               <button
                 type="button"
-                onClick={handleReset}
-                className="underline font-semibold text-white cursor-pointer"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1 text-white/80 hover:text-white cursor-pointer"
               >
-                Confirmer
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Réinitialiser la démo</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="text-white/70 hover:text-white cursor-pointer"
-              >
-                Annuler
-              </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center gap-1 text-white/80 hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Réinitialiser la démo</span>
-            </button>
+            )
           )}
           <Link
             to="/"
@@ -117,9 +149,12 @@ export default function AdminShell() {
       </div>
 
       {storageWarning && (
-        <div className="bg-amber-50 border-b border-amber-300 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between">
+        <div
+          role="alert"
+          className="bg-amber-50 border-b border-amber-300 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-3"
+        >
           <span>{storageWarning}</span>
-          <button type="button" onClick={clearStorageWarning} className="underline cursor-pointer">
+          <button type="button" onClick={clearStorageWarning} className="underline cursor-pointer shrink-0">
             Fermer
           </button>
         </div>

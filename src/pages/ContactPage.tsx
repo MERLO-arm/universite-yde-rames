@@ -3,6 +3,8 @@ import { CheckCircle2, Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
+import { TurnstileWidget, isTurnstileEnabled } from '../components/common/TurnstileWidget';
+import { sanitizeEmail } from '../utils/sanitizeUrl';
 
 const CAMPUS_LANDMARKS = [
   {
@@ -47,22 +49,53 @@ export default function ContactPage() {
     phone: '',
     subject: '',
     message: '',
+    honeypot: '',
   });
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!form.fullName.trim() || !form.email.trim() || !form.message.trim()) return;
-    await submitPublicMessage({
-      source: 'contact',
-      fullName: form.fullName.trim(),
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      subject: form.subject.trim() || (lang === 'fr' ? 'Demande générale' : 'General inquiry'),
-      message: form.message.trim(),
-    });
-    setSent(true);
-    setForm({ fullName: '', email: '', phone: '', subject: '', message: '' });
+    if (isTurnstileEnabled && !turnstileToken) {
+      setSubmitError(
+        lang === 'fr'
+          ? 'Veuillez valider la vérification anti-spam avant d’envoyer votre message.'
+          : 'Please complete the anti-spam check before submitting.'
+      );
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await submitPublicMessage({
+        source: 'contact',
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        subject: form.subject.trim() || (lang === 'fr' ? 'Demande générale' : 'General inquiry'),
+        message: form.message.trim(),
+        turnstileToken,
+        honeypot: form.honeypot,
+      });
+      setSent(true);
+      setForm({ fullName: '', email: '', phone: '', subject: '', message: '', honeypot: '' });
+      setTurnstileReset((n) => n + 1);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : lang === 'fr'
+            ? 'Une erreur est survenue lors de l’envoi. Veuillez réessayer.'
+            : 'An error occurred while sending your message. Please try again.'
+      );
+      setTurnstileReset((n) => n + 1);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -97,7 +130,11 @@ export default function ContactPage() {
             </p>
 
             {sent ? (
-              <div className="mt-6 p-6 bg-[#F8F6F1] border border-stone-200 flex items-start gap-3">
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-6 p-6 bg-[#F8F6F1] border border-stone-200 flex items-start gap-3"
+              >
                 <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-sm text-[var(--color-primary)]">
@@ -117,6 +154,24 @@ export default function ContactPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                {/* Honeypot anti-spam trap (hidden from assistive technologies & users) */}
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="c-website">Website</label>
+                  <input
+                    id="c-website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={form.honeypot}
+                    onChange={(e) => setForm((s) => ({ ...s, honeypot: e.target.value }))}
+                  />
+                </div>
+                {submitError && (
+                  <div role="alert" className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">
+                    {submitError}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="c-name" className="block text-xs font-semibold text-stone-700 mb-1.5">
@@ -126,6 +181,8 @@ export default function ContactPage() {
                       id="c-name"
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={160}
                       value={form.fullName}
                       onChange={(e) => setForm((s) => ({ ...s, fullName: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-[var(--color-surface)] border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -139,6 +196,7 @@ export default function ContactPage() {
                       id="c-email"
                       type="email"
                       required
+                      maxLength={254}
                       value={form.email}
                       onChange={(e) => setForm((s) => ({ ...s, email: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-[var(--color-surface)] border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -153,6 +211,7 @@ export default function ContactPage() {
                     <input
                       id="c-phone"
                       type="tel"
+                      maxLength={40}
                       value={form.phone}
                       onChange={(e) => setForm((s) => ({ ...s, phone: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-[var(--color-surface)] border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -166,6 +225,8 @@ export default function ContactPage() {
                       id="c-subject"
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={200}
                       value={form.subject}
                       onChange={(e) => setForm((s) => ({ ...s, subject: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm bg-[var(--color-surface)] border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
@@ -180,16 +241,28 @@ export default function ContactPage() {
                     id="c-message"
                     rows={5}
                     required
+                    minLength={10}
+                    maxLength={5000}
                     value={form.message}
                     onChange={(e) => setForm((s) => ({ ...s, message: e.target.value }))}
                     className="w-full px-3.5 py-2.5 text-sm bg-[var(--color-surface)] border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
                   />
                 </div>
+                <TurnstileWidget
+                  lang={lang}
+                  resetSignal={turnstileReset}
+                  onToken={setTurnstileToken}
+                />
                 <button
                   type="submit"
-                  className="px-7 py-3 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] transition-colors cursor-pointer"
+                  disabled={submitting}
+                  className="px-7 py-3 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  {t(UI_STRINGS.common.submit)}
+                  {submitting
+                    ? lang === 'fr'
+                      ? 'Envoi en cours...'
+                      : 'Sending...'
+                    : t(UI_STRINGS.common.submit)}
                 </button>
               </form>
             )}
@@ -227,14 +300,22 @@ export default function ContactPage() {
                 <Mail className="w-4 h-4 text-[var(--color-accent-dark)] mt-0.5 shrink-0" />
                 <div className="space-y-1">
                   <div>
-                    <a href={`mailto:${contact.email}`} className="text-[var(--color-primary)] hover:underline">
-                      {contact.email}
-                    </a>
+                    {sanitizeEmail(contact.email) ? (
+                      <a href={`mailto:${sanitizeEmail(contact.email)}`} className="text-[var(--color-primary)] hover:underline">
+                        {sanitizeEmail(contact.email)}
+                      </a>
+                    ) : (
+                      <span>{contact.email}</span>
+                    )}
                   </div>
                   <div>
-                    <a href={`mailto:${contact.admissionsEmail}`} className="text-[var(--color-primary)] hover:underline">
-                      {contact.admissionsEmail}
-                    </a>
+                    {sanitizeEmail(contact.admissionsEmail) ? (
+                      <a href={`mailto:${sanitizeEmail(contact.admissionsEmail)}`} className="text-[var(--color-primary)] hover:underline">
+                        {sanitizeEmail(contact.admissionsEmail)}
+                      </a>
+                    ) : (
+                      <span>{contact.admissionsEmail}</span>
+                    )}
                   </div>
                 </div>
               </div>
