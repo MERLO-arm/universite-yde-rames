@@ -325,7 +325,7 @@ export interface DbContactMessageRow {
   subject: string;
   program_interest: string;
   message: string;
-  read_at: string | null;
+  read: boolean;
   created_at: string;
 }
 
@@ -640,7 +640,7 @@ export function mapDbMessageToApp(row: DbContactMessageRow): ContactMessage {
     programInterest: row.program_interest || undefined,
     message: row.message,
     createdAt: row.created_at,
-    read: Boolean(row.read_at),
+    read: Boolean(row.read),
   };
 }
 

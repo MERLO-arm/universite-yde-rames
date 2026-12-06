@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Calendar, MapPin } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useSite } from '../context/SiteContext';
 import { usePageSEO } from '../hooks/usePageSEO';
 import { UI_STRINGS } from '../data/uiStrings';
@@ -66,12 +65,7 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-24 pb-16 lg:pb-24">
-              <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-3xl"
-              >
+              <div className="max-w-3xl animate-hero-enter">
                 <p className="text-xs sm:text-sm font-medium tracking-[0.14em] uppercase text-[var(--color-accent)]">
                   {t(home.hero.eyebrow)}
                 </p>
@@ -96,7 +90,7 @@ export default function HomePage() {
                     <span>{t(home.hero.secondaryCtaLabel)}</span>
                   </Link>
                 </div>
-              </motion.div>
+              </div>
             </div>
           </section>
         );
@@ -139,7 +133,7 @@ export default function HomePage() {
           <section
             key="featuredNews"
             aria-labelledby="featured-news-heading"
-            className="py-20 lg:py-24 bg-[var(--color-surface)]"
+            className="py-20 lg:py-24 bg-[var(--color-surface)] cv-auto"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-stone-300/80">
@@ -241,7 +235,7 @@ export default function HomePage() {
           <section
             key="faculties"
             aria-labelledby="faculties-heading"
-            className="py-20 lg:py-24 bg-[#EFECE4] border-y border-stone-200/90"
+            className="py-20 lg:py-24 bg-[#EFECE4] border-y border-stone-200/90 cv-auto"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-stone-300">
@@ -307,7 +301,7 @@ export default function HomePage() {
           <section
             key="agenda"
             aria-labelledby="agenda-heading"
-            className="py-20 lg:py-24 bg-[var(--color-surface)]"
+            className="py-20 lg:py-24 bg-[var(--color-surface)] cv-auto"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -378,7 +372,7 @@ export default function HomePage() {
           <section
             key="testimonials"
             aria-labelledby="testimonials-heading"
-            className="py-20 lg:py-24 bg-[#EFECE4] border-t border-stone-200"
+            className="py-20 lg:py-24 bg-[#EFECE4] border-t border-stone-200 cv-auto"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <h2
@@ -416,7 +410,7 @@ export default function HomePage() {
         return (
           <section
             key="admissionsBanner"
-            className="bg-[var(--color-primary)] text-white"
+            className="bg-[var(--color-primary)] text-white cv-auto"
           >
             <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch">
               <div className="lg:col-span-6 px-6 sm:px-10 lg:px-14 py-16 lg:py-24 flex flex-col justify-center">
@@ -454,7 +448,7 @@ export default function HomePage() {
         return (
           <section
             key="contactCta"
-            className="py-20 bg-[var(--color-surface)] border-t border-stone-200"
+            className="py-20 bg-[var(--color-surface)] border-t border-stone-200 cv-auto"
           >
             <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
               <h2 className="font-serif text-3xl lg:text-4xl font-semibold text-[var(--color-primary)] headline-balance">

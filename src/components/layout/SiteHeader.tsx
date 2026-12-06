@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Globe, Menu, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { useSite } from '../../context/SiteContext';
 import { UI_STRINGS } from '../../data/uiStrings';
 import { UniversityCrest } from '../common/UniversityCrest';
@@ -259,16 +258,11 @@ export function SiteHeader() {
       </div>
 
       {/* Desktop Editorial Mega-Menu */}
-      <AnimatePresence>
-        {openMega && (
-          <motion.div
-            id="mega-menu-panel"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="hidden lg:block absolute inset-x-0 top-full bg-[var(--color-surface)] border-b border-stone-300 shadow-xl"
-          >
+      {openMega && (
+        <div
+          id="mega-menu-panel"
+          className="hidden lg:block absolute inset-x-0 top-full bg-[var(--color-surface)] border-b border-stone-300 shadow-xl animate-fade-down"
+        >
             <div className="max-w-7xl mx-auto px-8 py-10 grid grid-cols-12 gap-10">
               {openMega === 'about' && (
                 <>
@@ -458,23 +452,17 @@ export function SiteHeader() {
                 </>
               )}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
 
       {/* Fullscreen Mobile Menu Overlay */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t(UI_STRINGS.nav.menu)}
-            className="fixed inset-0 z-50 bg-[var(--color-primary)] text-[#F8F6F1] flex flex-col overflow-y-auto"
-          >
+      {mobileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(UI_STRINGS.nav.menu)}
+          className="fixed inset-0 z-50 bg-[var(--color-primary)] text-[#F8F6F1] flex flex-col overflow-y-auto animate-fade-in"
+        >
             <div className="px-5 h-16 flex items-center justify-between border-b border-white/15 shrink-0">
               <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-3">
                 <UniversityCrest
@@ -545,9 +533,8 @@ export function SiteHeader() {
                 <p className="text-xs text-white/65">{t(data.settings.contact.address)}</p>
               </div>
             </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
     </header>
   );
 }

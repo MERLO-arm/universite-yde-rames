@@ -1,11 +1,10 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { MotionConfig } from 'motion/react';
 import { SiteProvider } from './context/SiteContext';
 import { PublicLayout } from './components/layout/PublicLayout';
+import HomePage from './pages/HomePage';
 
-// Code-split public and admin pages for optimal initial bundle performance
-const HomePage = lazy(() => import('./pages/HomePage'));
+// Code-split secondary public routes and admin pages for optimal initial bundle performance
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage'));
 const ProgramDetailPage = lazy(() => import('./pages/ProgramDetailPage'));
@@ -45,34 +44,32 @@ function PageFallback() {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <SiteProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <Suspense fallback={<PageFallback />}>
-            <Routes>
-              {/* Public Institutional Portal */}
-              <Route element={<PublicLayout />}>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/a-propos" element={<AboutPage />} />
-                <Route path="/formations" element={<ProgramsPage />} />
-                <Route path="/formations/:slug" element={<ProgramDetailPage />} />
-                <Route path="/admissions" element={<AdmissionsPage />} />
-                <Route path="/recherche-vie-etudiante" element={<ResearchCampusPage />} />
-                <Route path="/actualites" element={<NewsPage />} />
-                <Route path="/actualites/:slug" element={<PublicationDetailPage />} />
-                <Route path="/contact" element={<ContactPage />} />
-                <Route path="/mentions-legales" element={<LegalPage mode="mentions" />} />
-                <Route path="/confidentialite" element={<LegalPage mode="privacy" />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
+    <SiteProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            {/* Public Institutional Portal */}
+            <Route element={<PublicLayout />}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/a-propos" element={<AboutPage />} />
+              <Route path="/formations" element={<ProgramsPage />} />
+              <Route path="/formations/:slug" element={<ProgramDetailPage />} />
+              <Route path="/admissions" element={<AdmissionsPage />} />
+              <Route path="/recherche-vie-etudiante" element={<ResearchCampusPage />} />
+              <Route path="/actualites" element={<NewsPage />} />
+              <Route path="/actualites/:slug" element={<PublicationDetailPage />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route path="/mentions-legales" element={<LegalPage mode="mentions" />} />
+              <Route path="/confidentialite" element={<LegalPage mode="privacy" />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
 
-              {/* Admin CMS Space */}
-              <Route path="/admin/*" element={<AdminShell />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </SiteProvider>
-    </MotionConfig>
+            {/* Admin CMS Space */}
+            <Route path="/admin/*" element={<AdminShell />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </SiteProvider>
   );
 }

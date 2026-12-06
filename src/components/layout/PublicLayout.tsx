@@ -7,8 +7,25 @@ import { SiteFooter } from './SiteFooter';
 export function PublicLayout() {
   const { data, isLoaded, loadError, lang } = useSite();
 
+  if (!isLoaded) {
+    return (
+      <div
+        key="portal-loading"
+        aria-busy="true"
+        className="min-h-screen flex items-center justify-center bg-[var(--color-surface)] text-[var(--color-ink)]"
+      >
+        <div className="text-xs font-mono-tabular text-stone-500 tracking-wider">
+          {lang === 'fr' ? 'Chargement du portail institutionnel...' : 'Loading institutional portal...'}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--color-surface)] text-[var(--color-ink)]">
+    <div
+      key="portal-ready"
+      className="min-h-screen flex flex-col bg-[var(--color-surface)] text-[var(--color-ink)]"
+    >
       {data.settings.isDemo && (
         <div
           role="note"
@@ -30,18 +47,7 @@ export function PublicLayout() {
         </div>
       )}
       <main id="main-content" className="flex-1">
-        {!isLoaded ? (
-          <div
-            aria-busy="true"
-            className="min-h-[65vh] flex items-center justify-center bg-[var(--color-surface)]"
-          >
-            <div className="text-xs font-mono-tabular text-stone-500 tracking-wider">
-              {lang === 'fr' ? 'Chargement du portail institutionnel...' : 'Loading institutional portal...'}
-            </div>
-          </div>
-        ) : (
-          <Outlet />
-        )}
+        <Outlet />
       </main>
       <SiteFooter />
     </div>

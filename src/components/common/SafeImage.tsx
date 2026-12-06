@@ -1,8 +1,39 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
-import { INSTITUTIONAL_RESPONSIVE_MAP } from '../../assets/institutionalImages';
 import { isDemoMode } from '../../lib/supabase';
 import { sanitizeUrl } from '../../utils/sanitizeUrl';
+
+const STORAGE_MEDIA_META: Record<
+  string,
+  { width: number; height: number; responsiveWidths: number[] }
+> = {
+  'campus-hero-yaounde.webp': { width: 1376, height: 768, responsiveWidths: [640, 768, 1024] },
+  'academic-library-hall.webp': { width: 1024, height: 764, responsiveWidths: [640, 768] },
+  'science-research-lab.webp': { width: 1024, height: 764, responsiveWidths: [640, 768] },
+  'graduation-commencement.webp': { width: 1024, height: 764, responsiveWidths: [640, 768] },
+  'rector-portrait.webp': { width: 896, height: 1200, responsiveWidths: [640, 768] },
+  'campus-student-life.webp': { width: 1024, height: 572, responsiveWidths: [640, 768] },
+};
+
+function getStorageMediaInfo(url: string): {
+  width: number;
+  height: number;
+  srcSet?: string;
+} | undefined {
+  for (const [filename, meta] of Object.entries(STORAGE_MEDIA_META)) {
+    const marker = `/campus-media/institutional/${filename}`;
+    const idx = url.indexOf(marker);
+    if (idx !== -1 && idx + marker.length === url.length) {
+      const stem = url.slice(0, -'.webp'.length);
+      const srcSet = [
+        ...meta.responsiveWidths.map((w) => `${stem}-${w}.webp ${w}w`),
+        `${url} ${meta.width}w`,
+      ].join(', ');
+      return { width: meta.width, height: meta.height, srcSet };
+    }
+  }
+  return undefined;
+}
 
 interface SafeImageProps {
   src?: string;
@@ -37,6 +68,10 @@ export function SafeImage({
   const [failed, setFailed] = useState(false);
   const safeSrc = sanitizeUrl(src, { allowDataImage: isDemoMode });
 
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
+
   if (!safeSrc || failed) {
     return (
       <div
@@ -52,17 +87,17 @@ export function SafeImage({
     );
   }
 
-  const responsive = INSTITUTIONAL_RESPONSIVE_MAP[safeSrc];
-  const resolvedSrcSet = srcSet ?? responsive?.srcSet;
+  const storageMedia = getStorageMediaInfo(safeSrc);
+  const resolvedSrcSet = srcSet ?? storageMedia?.srcSet;
   const resolvedSizes =
     sizes ??
     (resolvedSrcSet
       ? priority
         ? '100vw'
-        : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 900px'
+        : '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 760px'
       : undefined);
-  const resolvedWidth = width ?? responsive?.width;
-  const resolvedHeight = height ?? responsive?.height;
+  const resolvedWidth = width ?? storageMedia?.width;
+  const resolvedHeight = height ?? storageMedia?.height;
 
   return (
     <img

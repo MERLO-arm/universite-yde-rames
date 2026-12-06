@@ -28,6 +28,11 @@ const ASSETS = [
     mediaId: 'media-1',
     localFile: 'campus_hero_yaounde_1796524837833-1600.webp',
     storagePath: 'institutional/campus-hero-yaounde.webp',
+    responsiveVariants: [
+      { localFile: 'campus_hero_yaounde_1796524837833-640.webp', storagePath: 'institutional/campus-hero-yaounde-640.webp' },
+      { localFile: 'campus_hero_yaounde_1796524837833-768.webp', storagePath: 'institutional/campus-hero-yaounde-768.webp' },
+      { localFile: 'campus_hero_yaounde_1796524837833-1024.webp', storagePath: 'institutional/campus-hero-yaounde-1024.webp' },
+    ],
     filename: 'campus-hero-yaounde.webp',
     width: 1376,
     height: 768,
@@ -39,6 +44,10 @@ const ASSETS = [
     mediaId: 'media-2',
     localFile: 'academic_library_hall_1796524838457-1024.webp',
     storagePath: 'institutional/academic-library-hall.webp',
+    responsiveVariants: [
+      { localFile: 'academic_library_hall_1796524838457-640.webp', storagePath: 'institutional/academic-library-hall-640.webp' },
+      { localFile: 'academic_library_hall_1796524838457-768.webp', storagePath: 'institutional/academic-library-hall-768.webp' },
+    ],
     filename: 'academic-library-hall.webp',
     width: 1024,
     height: 764,
@@ -50,6 +59,10 @@ const ASSETS = [
     mediaId: 'media-3',
     localFile: 'science_research_lab_1796524839052-1024.webp',
     storagePath: 'institutional/science-research-lab.webp',
+    responsiveVariants: [
+      { localFile: 'science_research_lab_1796524839052-640.webp', storagePath: 'institutional/science-research-lab-640.webp' },
+      { localFile: 'science_research_lab_1796524839052-768.webp', storagePath: 'institutional/science-research-lab-768.webp' },
+    ],
     filename: 'science-research-lab.webp',
     width: 1024,
     height: 764,
@@ -61,6 +74,10 @@ const ASSETS = [
     mediaId: 'media-4',
     localFile: 'graduation_commencement_1796524841170-1024.webp',
     storagePath: 'institutional/graduation-commencement.webp',
+    responsiveVariants: [
+      { localFile: 'graduation_commencement_1796524841170-640.webp', storagePath: 'institutional/graduation-commencement-640.webp' },
+      { localFile: 'graduation_commencement_1796524841170-768.webp', storagePath: 'institutional/graduation-commencement-768.webp' },
+    ],
     filename: 'graduation-commencement.webp',
     width: 1024,
     height: 764,
@@ -72,6 +89,10 @@ const ASSETS = [
     mediaId: 'media-5',
     localFile: 'rector_portrait_1796524840906-1024.webp',
     storagePath: 'institutional/rector-portrait.webp',
+    responsiveVariants: [
+      { localFile: 'rector_portrait_1796524840906-640.webp', storagePath: 'institutional/rector-portrait-640.webp' },
+      { localFile: 'rector_portrait_1796524840906-768.webp', storagePath: 'institutional/rector-portrait-768.webp' },
+    ],
     filename: 'rector-portrait.webp',
     width: 896,
     height: 1200,
@@ -83,6 +104,10 @@ const ASSETS = [
     mediaId: 'media-6',
     localFile: 'campus_student_life_1796524841146-1024.webp',
     storagePath: 'institutional/campus-student-life.webp',
+    responsiveVariants: [
+      { localFile: 'campus_student_life_1796524841146-640.webp', storagePath: 'institutional/campus-student-life-640.webp' },
+      { localFile: 'campus_student_life_1796524841146-768.webp', storagePath: 'institutional/campus-student-life-768.webp' },
+    ],
     filename: 'campus-student-life.webp',
     width: 1024,
     height: 572,
@@ -111,19 +136,26 @@ async function restRequest(pathWithQuery, { method = 'GET', body, prefer } = {})
 }
 
 async function uploadToStorage(storagePath, bytes) {
-  const res = await fetch(`${rawSupabaseUrl}/storage/v1/object/${BUCKET}/${storagePath}`, {
-    method: 'POST',
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      'Content-Type': 'image/webp',
-      'Cache-Control': '31536000',
-      'x-upsert': 'true',
-    },
-    body: bytes,
-  });
-  if (!res.ok) {
-    throw new Error(`Storage upload ${storagePath} failed (${res.status}): ${await res.text()}`);
+  let res;
+  let lastErrText = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    res = await fetch(`${rawSupabaseUrl}/storage/v1/object/${BUCKET}/${storagePath}`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'image/webp',
+        'Cache-Control': '31536000',
+        'x-upsert': 'true',
+      },
+      body: bytes,
+    });
+    if (res.ok) break;
+    lastErrText = await res.text();
+    if (res.status < 500 || attempt === 3) {
+      throw new Error(`Storage upload ${storagePath} failed (${res.status}): ${lastErrText.slice(0, 300)}`);
+    }
+    await new Promise((r) => setTimeout(r, 800 * attempt));
   }
   const publicUrl = `${rawSupabaseUrl}/storage/v1/object/public/${BUCKET}/${storagePath}`;
   if (publicUrl.includes('/assets/')) {
@@ -151,6 +183,17 @@ async function main() {
     }
 
     urls[asset.key] = publicUrl;
+
+    for (const variant of asset.responsiveVariants || []) {
+      const vBytes = readFileSync(path.join(WEBP_DIR, variant.localFile));
+      const vUrl = await uploadToStorage(variant.storagePath, vBytes);
+      const vCheck = await fetch(vUrl, { method: 'HEAD' });
+      if (!vCheck.ok) {
+        throw new Error(`Public responsive variant unreachable (${vCheck.status}): ${vUrl}`);
+      }
+      console.log(`UPLOADED ${variant.storagePath} (${vBytes.byteLength} B) -> HTTP ${vCheck.status}`);
+    }
+
     mediaRows.push({
       id: asset.mediaId,
       path: asset.storagePath,

@@ -16,7 +16,7 @@ export function SiteFooter() {
   const safeEmail = sanitizeEmail(settings.contact.email);
 
   return (
-    <footer className="bg-[var(--color-primary)] text-[#F8F6F1] border-t border-[var(--color-accent)]/30">
+    <footer className="bg-[var(--color-primary)] text-[#F8F6F1] border-t border-[var(--color-accent)]/30 cv-auto">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-12 pb-14 border-b border-white/15">
           {/* Brand Column */}

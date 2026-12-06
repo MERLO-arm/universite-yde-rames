@@ -133,7 +133,7 @@ test('media mapper maps alt_fr/alt_en and dimensions cleanly', () => {
   assert.equal(item.path, '2026/campus.webp');
 });
 
-test('contact message mapper maps kind=admission to source=admissions and read_at to read boolean', () => {
+test('contact message mapper maps kind=admission to source=admissions and read boolean', () => {
   const msg = mappers.mapDbMessageToApp({
     id: 'msg-1',
     kind: 'admission',
@@ -143,7 +143,7 @@ test('contact message mapper maps kind=admission to source=admissions and read_a
     subject: 'Master OHADA',
     program_interest: 'Master OHADA',
     message: 'Bonjour',
-    read_at: null,
+    read: false,
     created_at: '2026-05-01T10:00:00Z',
   });
   assert.equal(msg.source, 'admissions');

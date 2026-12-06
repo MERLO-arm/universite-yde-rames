@@ -1,5 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { getSupabaseClient, isDemoMode, isSupabaseConfigured } from '../lib/supabase';
+import {
+  getSupabaseClientAsync,
+  isDemoMode,
+  isSupabaseConfigured,
+  shouldBootstrapSupabaseAuth,
+} from '../lib/supabase';
 import { cmsApi } from '../services/api';
 import { createEmptySiteData } from '../services/mappers';
 import type {
@@ -24,7 +29,8 @@ interface SiteContextValue {
   resetDemoData: () => Promise<void>;
   submitPublicMessage: (payload: ContactSubmissionPayload) => Promise<void>;
   authUser: AdminUser | null;
-  login: (email: string, password: string) => Promise<AdminUser | null>;
+  login: (email: string, password: string, captchaToken?: string) => Promise<AdminUser | null>;
+  refreshSession: () => Promise<AdminUser | null>;
   logout: () => Promise<void>;
   storageWarning: string | null;
   clearStorageWarning: () => void;
@@ -73,12 +79,16 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Bootstrap session and subscribe to Supabase auth state changes
+  // Bootstrap public content immediately and initialize auth SDK only when needed
   useEffect(() => {
     let active = true;
 
     const bootstrap = async () => {
       try {
+        if (isSupabaseConfigured && !shouldBootstrapSupabaseAuth()) {
+          await refreshData(false);
+          return;
+        }
         const sessionUser = await cmsApi.getCurrentSession();
         if (!active) return;
         setAuthUser(sessionUser);
@@ -90,35 +100,45 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
 
     void bootstrap();
 
-    const client = getSupabaseClient();
-    if (!client) {
-      return () => {
-        active = false;
-      };
-    }
+    return () => {
+      active = false;
+    };
+  }, [refreshData]);
 
-    const {
-      data: { subscription },
-    } = client.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      if (!session) {
-        setAuthUser(null);
-        return;
-      }
-      void cmsApi.getCurrentSession().then((profile) => {
+  // Attach Supabase Auth state listener only when an auth session/admin route is active
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    if (!authUser && !shouldBootstrapSupabaseAuth()) return;
+
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void getSupabaseClientAsync().then((client) => {
+      if (!active || !client) return;
+      const {
+        data: { subscription },
+      } = client.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
-        setAuthUser(profile);
-        if (profile) {
-          void refreshData(true);
+        if (!session) {
+          setAuthUser(null);
+          return;
         }
+        void cmsApi.getCurrentSession().then((profile) => {
+          if (!active) return;
+          setAuthUser(profile);
+          if (profile) {
+            void refreshData(true);
+          }
+        });
       });
+      unsubscribe = () => subscription.unsubscribe();
     });
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      unsubscribe?.();
     };
-  }, [refreshData]);
+  }, [authUser, refreshData]);
 
   const logout = useCallback(async () => {
     await cmsApi.logout();
@@ -152,15 +172,24 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authUser, logout]);
 
-  // Synchronize Admin-edited color palette into live CSS variables
+  // Synchronize Admin-edited color palette into live CSS variables (skip defaults to avoid root style recalc)
   useEffect(() => {
     const root = document.documentElement;
     const { colors } = data.settings;
-    root.style.setProperty('--color-primary', colors.primary);
-    root.style.setProperty('--color-primary-light', colors.primaryLight);
-    root.style.setProperty('--color-accent', colors.accent);
-    root.style.setProperty('--color-accent-dark', colors.accentDark);
-    root.style.setProperty('--color-surface', colors.surface);
+    const entries: Array<[string, string, string]> = [
+      ['--color-primary', colors.primary, '#0B1D3A'],
+      ['--color-primary-light', colors.primaryLight, '#17335E'],
+      ['--color-accent', colors.accent, '#B8924A'],
+      ['--color-accent-dark', colors.accentDark, '#8D6B2A'],
+      ['--color-surface', colors.surface, '#F8F6F1'],
+    ];
+    for (const [prop, val, defVal] of entries) {
+      if (val && val.toUpperCase() !== defVal.toUpperCase()) {
+        root.style.setProperty(prop, val);
+      } else if (root.style.getPropertyValue(prop)) {
+        root.style.removeProperty(prop);
+      }
+    }
   }, [data.settings]);
 
   // Synchronize HTML lang attribute
@@ -232,8 +261,8 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string) => {
-      const user = await cmsApi.login(email, password);
+    async (email: string, password: string, captchaToken?: string) => {
+      const user = await cmsApi.login(email, password, captchaToken);
       if (user) {
         setAuthUser(user);
         await refreshData(true);
@@ -242,6 +271,15 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshData]
   );
+
+  const refreshSession = useCallback(async () => {
+    const user = await cmsApi.getCurrentSession();
+    if (user) {
+      setAuthUser(user);
+      await refreshData(true);
+    }
+    return user;
+  }, [refreshData]);
 
   return (
     <SiteContext.Provider
@@ -259,6 +297,7 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
         submitPublicMessage,
         authUser,
         login,
+        refreshSession,
         logout,
         storageWarning,
         clearStorageWarning: () => setStorageWarning(null),

@@ -1,5 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseClient, isDemoMode, isSupabaseConfigured } from '../lib/supabase';
+import {
+  getSupabaseClientAsync,
+  isDemoMode,
+  isSupabaseConfigured,
+  shouldBootstrapSupabaseAuth,
+  supabaseAnonKey,
+  supabaseUrl,
+} from '../lib/supabase';
 import type {
   AdminRole,
   AdminUser,
@@ -73,29 +80,98 @@ async function fetchProfileForSession(client: SupabaseClient): Promise<AdminUser
 
   const { data: profile, error: profileError } = await client
     .from('profiles')
-    .select('id, email, full_name, role')
+    .select('id, full_name, title, role')
     .eq('id', session.user.id)
     .maybeSingle();
 
   if (profileError || !profile) return null;
   if (profile.role !== 'admin' && profile.role !== 'editor') return null;
 
+  const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+    return null;
+  }
+
   const role: AdminRole = profile.role;
   return {
     id: profile.id,
-    email: profile.email || session.user.email || '',
+    email: session.user.email || '',
     name: profile.full_name || session.user.email || 'Équipe éditoriale',
     role,
     title:
-      role === 'admin'
+      profile.title ||
+      (role === 'admin'
         ? 'Administrateur (Accès complet)'
-        : 'Éditeur (Contenus & Publications)',
+        : 'Éditeur (Contenus & Publications)'),
   };
 }
 
-async function loadSupabaseSiteData(client: SupabaseClient, includeStaffTables: boolean): Promise<SiteData> {
-  const base = createEmptySiteData();
+interface RawPublicBundle {
+  settings?: DbSiteSettingsRow | null;
+  page_sections?: DbPageSectionRow[] | null;
+  faculties?: DbFacultyRow[] | null;
+  programs?: DbProgramRow[] | null;
+  governance_members?: DbGovernanceRow[] | null;
+  timeline_events?: DbTimelineRow[] | null;
+  alerts?: DbAlertRow[] | null;
+  publications?: DbPublicationRow[] | null;
+}
 
+function assembleSiteDataFromRaw(raw: RawPublicBundle): SiteData {
+  const base = createEmptySiteData();
+  base.settings = mapDbSettingsToApp(raw.settings ?? null, base.settings);
+  base.faculties = (raw.faculties ?? []).map(mapDbFacultyToApp);
+  base.programs = (raw.programs ?? []).map(mapDbProgramToApp);
+  base.about.governance = (raw.governance_members ?? []).map(mapDbGovernanceToApp);
+  base.about.timeline = (raw.timeline_events ?? []).map(mapDbTimelineToApp);
+  base.alerts = (raw.alerts ?? []).map(mapDbAlertToApp);
+  base.publications = (raw.publications ?? []).map(mapDbPublicationToApp);
+
+  const mergedSections = mergePageSectionsIntoSiteData(base, raw.page_sections ?? []);
+  base.home = mergedSections.home;
+  base.about = {
+    ...mergedSections.about,
+    timeline: base.about.timeline,
+    governance: base.about.governance,
+  };
+  base.admissions = mergedSections.admissions;
+  base.researchCampus = mergedSections.researchCampus;
+  base.legal = mergedSections.legal;
+  return base;
+}
+
+/**
+ * Fetches all public portal data in a single simple GET request (no CORS preflight, no SDK bundle).
+ * Falls back to the multi-table client loader if the RPC is unavailable.
+ */
+async function fetchPublicSiteDataFast(): Promise<SiteData> {
+  let baseOrigin = supabaseUrl.replace(/\/+$/, '');
+  try {
+    baseOrigin = new URL(supabaseUrl).origin;
+  } catch {
+    // keep normalized url
+  }
+  const endpoint = `${baseOrigin}/rest/v1/rpc/get_public_site_data?apikey=${encodeURIComponent(supabaseAnonKey)}`;
+  const res = await fetch(endpoint, { mode: 'cors', credentials: 'same-origin' });
+  if (res.ok) {
+    const raw = (await res.json()) as RawPublicBundle | null;
+    if (raw && typeof raw === 'object') {
+      return assembleSiteDataFromRaw(raw);
+    }
+  }
+  const client = await getSupabaseClientAsync();
+  if (!client) {
+    throw new Error('Impossible de charger les données institutionnelles.');
+  }
+  return loadSupabaseSiteData(client, false);
+}
+
+let prefetchedPublicData: Promise<SiteData | null> | null =
+  typeof window !== 'undefined' && isSupabaseConfigured && !shouldBootstrapSupabaseAuth()
+    ? fetchPublicSiteDataFast().catch(() => null)
+    : null;
+
+async function loadSupabaseSiteData(client: SupabaseClient, includeStaffTables: boolean): Promise<SiteData> {
   const [
     settingsRes,
     sectionsRes,
@@ -119,27 +195,16 @@ async function loadSupabaseSiteData(client: SupabaseClient, includeStaffTables: 
   if (settingsRes.error) throw settingsRes.error;
   if (sectionsRes.error) throw sectionsRes.error;
 
-  base.settings = mapDbSettingsToApp((settingsRes.data as DbSiteSettingsRow | null) ?? null, base.settings);
-  base.faculties = ((facultiesRes.data as DbFacultyRow[] | null) ?? []).map(mapDbFacultyToApp);
-  base.programs = ((programsRes.data as DbProgramRow[] | null) ?? []).map(mapDbProgramToApp);
-  base.about.governance = ((governanceRes.data as DbGovernanceRow[] | null) ?? []).map(mapDbGovernanceToApp);
-  base.about.timeline = ((timelineRes.data as DbTimelineRow[] | null) ?? []).map(mapDbTimelineToApp);
-  base.alerts = ((alertsRes.data as DbAlertRow[] | null) ?? []).map(mapDbAlertToApp);
-  base.publications = ((publicationsRes.data as DbPublicationRow[] | null) ?? []).map(mapDbPublicationToApp);
-
-  const mergedSections = mergePageSectionsIntoSiteData(
-    base,
-    (sectionsRes.data as DbPageSectionRow[] | null) ?? []
-  );
-  base.home = mergedSections.home;
-  base.about = {
-    ...mergedSections.about,
-    timeline: base.about.timeline,
-    governance: base.about.governance,
-  };
-  base.admissions = mergedSections.admissions;
-  base.researchCampus = mergedSections.researchCampus;
-  base.legal = mergedSections.legal;
+  const base = assembleSiteDataFromRaw({
+    settings: (settingsRes.data as DbSiteSettingsRow | null) ?? null,
+    page_sections: (sectionsRes.data as DbPageSectionRow[] | null) ?? [],
+    faculties: (facultiesRes.data as DbFacultyRow[] | null) ?? [],
+    programs: (programsRes.data as DbProgramRow[] | null) ?? [],
+    governance_members: (governanceRes.data as DbGovernanceRow[] | null) ?? [],
+    timeline_events: (timelineRes.data as DbTimelineRow[] | null) ?? [],
+    alerts: (alertsRes.data as DbAlertRow[] | null) ?? [],
+    publications: (publicationsRes.data as DbPublicationRow[] | null) ?? [],
+  });
 
   // Staff-only tables (RLS restricts media_assets & contact_messages to staff)
   if (includeStaffTables) {
@@ -373,10 +438,10 @@ async function syncSiteDataDiffToSupabase(
 
       for (const m of next.messages) {
         const old = prevMap.get(m.id);
-        if (old && !old.read && m.read) {
+        if (old && old.read !== m.read) {
           const { error } = await client
             .from('contact_messages')
-            .update({ read_at: new Date().toISOString() })
+            .update({ read: m.read })
             .eq('id', m.id);
           if (error) return { ok: false, error: formatSupabaseError(error, 'Impossible de marquer ce message comme lu.') };
         }
@@ -403,7 +468,16 @@ export const cmsApi = {
    * Loads the full site state from Supabase Postgres (or isolated demo dataset when unconfigured).
    */
   async loadSiteData(options?: { includeStaffTables?: boolean }): Promise<SiteData> {
-    const client = getSupabaseClient();
+    if (isSupabaseConfigured && !options?.includeStaffTables) {
+      if (prefetchedPublicData) {
+        const pending = prefetchedPublicData;
+        prefetchedPublicData = null;
+        const fastData = await pending;
+        if (fastData) return fastData;
+      }
+      return fetchPublicSiteDataFast();
+    }
+    const client = await getSupabaseClientAsync();
     if (client) {
       return loadSupabaseSiteData(client, Boolean(options?.includeStaffTables));
     }
@@ -415,7 +489,7 @@ export const cmsApi = {
    * Persists mutated entities via targeted Supabase upserts/deletes (diffed against `prev`).
    */
   async saveSiteData(data: SiteData, prev?: SiteData): Promise<{ ok: boolean; error?: string }> {
-    const client = getSupabaseClient();
+    const client = await getSupabaseClientAsync();
     if (client) {
       return syncSiteDataDiffToSupabase(client, data, prev);
     }
@@ -434,8 +508,8 @@ export const cmsApi = {
    */
   async resetSiteData(): Promise<SiteData> {
     if (isSupabaseConfigured) {
-      const client = getSupabaseClient()!;
-      return loadSupabaseSiteData(client, true);
+      const client = await getSupabaseClientAsync();
+      if (client) return loadSupabaseSiteData(client, true);
     }
     const { demoCmsApi } = await import('./demoApi');
     return demoCmsApi.resetSiteData();
@@ -449,7 +523,7 @@ export const cmsApi = {
     current: SiteData,
     payload: ContactSubmissionPayload
   ): Promise<SiteData> {
-    const client = getSupabaseClient();
+    const client = await getSupabaseClientAsync();
     if (client) {
       const { data, error } = await client.functions.invoke('submit-message', {
         body: {
@@ -498,7 +572,7 @@ export const cmsApi = {
    * `campus-media`, and records metadata in `public.media_assets`.
    */
   async uploadMedia(file: File, altText?: LocalizedText): Promise<MediaItem> {
-    const client = getSupabaseClient();
+    const client = await getSupabaseClientAsync();
     if (client) {
       const validated = await validateAndOptimizeImage(file);
       const now = new Date();
@@ -526,9 +600,11 @@ export const cmsApi = {
       } = await client.auth.getUser();
 
       const label = validated.sanitizedFilename.replace(/\.[^.]+$/, '');
+      const mediaId = `media-${crypto.randomUUID()}`;
       const { data: inserted, error: dbErr } = await client
         .from('media_assets')
         .insert({
+          id: mediaId,
           path: uniqueKey,
           public_url: publicUrlData.publicUrl,
           filename: validated.sanitizedFilename,
@@ -563,14 +639,19 @@ export const cmsApi = {
   /**
    * Authenticates staff via Supabase Auth (`signInWithPassword`) and verifies role in `public.profiles`.
    */
-  async login(email: string, password: string): Promise<AdminUser | null> {
-    const client = getSupabaseClient();
+  async login(email: string, password: string, captchaToken?: string): Promise<AdminUser | null> {
+    const client = await getSupabaseClientAsync();
     if (client) {
       const { error } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
+        options: captchaToken ? { captchaToken } : undefined,
       });
       if (error) return null;
+      const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+        return null;
+      }
       const profile = await fetchProfileForSession(client);
       if (!profile) {
         await client.auth.signOut();
@@ -591,7 +672,7 @@ export const cmsApi = {
    * Restores the active authenticated staff session from Supabase Auth (never localStorage JSON).
    */
   async getCurrentSession(): Promise<AdminUser | null> {
-    const client = getSupabaseClient();
+    const client = await getSupabaseClientAsync();
     if (client) {
       return fetchProfileForSession(client);
     }
@@ -611,7 +692,7 @@ export const cmsApi = {
   },
 
   async logout(): Promise<void> {
-    const client = getSupabaseClient();
+    const client = await getSupabaseClientAsync();
     if (client) {
       await client.auth.signOut();
       return;
