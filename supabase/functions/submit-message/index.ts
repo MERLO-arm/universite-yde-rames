@@ -32,21 +32,25 @@ const payloadSchema = z.object({
   honeypot: z.string().optional().default(''),
 });
 
-function buildCorsHeaders(req: Request): HeadersInit {
-  const configuredOrigin = (Deno.env.get('ALLOWED_ORIGIN') || Deno.env.get('SITE_URL') || '').trim();
-  const reqOrigin = req.headers.get('origin') || '';
-  const allowOrigin = configuredOrigin
-    ? reqOrigin === configuredOrigin
-      ? configuredOrigin
-      : configuredOrigin
-    : reqOrigin || '*';
+function getAllowedOrigins(): string[] {
+  const raw = (Deno.env.get('ALLOWED_ORIGIN') || Deno.env.get('SITE_URL') || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter((origin) => origin.length > 0 && origin !== '*');
+}
 
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+function buildCorsHeaders(allowedOrigin: string | null): HeadersInit {
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',
   };
+  if (allowedOrigin) {
+    headers['Access-Control-Allow-Origin'] = allowedOrigin;
+  }
+  return headers;
 }
 
 function jsonResponse(body: Record<string, unknown>, status: number, corsHeaders: HeadersInit): Response {
@@ -68,12 +72,17 @@ async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
-function getClientIp(req: Request): string {
-  const cfIp = req.headers.get('cf-connecting-ip');
-  if (cfIp) return cfIp.trim();
+function getClientIp(req: Request): string | null {
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
   const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
-  return 'unknown';
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return null;
 }
 
 async function verifyTurnstile(token: string, clientIp: string): Promise<boolean> {
@@ -87,7 +96,7 @@ async function verifyTurnstile(token: string, clientIp: string): Promise<boolean
   const form = new URLSearchParams();
   form.set('secret', secret);
   form.set('response', token);
-  if (clientIp && clientIp !== 'unknown') {
+  if (clientIp) {
     form.set('remoteip', clientIp);
   }
 
@@ -150,22 +159,28 @@ async function sendNotificationEmail(msg: z.infer<typeof payloadSchema>): Promis
   // 1. Primary transport: Resend API
   const resendKey = (Deno.env.get('RESEND_API_KEY') || '').trim();
   if (resendKey) {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        reply_to: msg.email,
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
-    });
-    return { sent: res.ok, provider: 'resend' };
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          reply_to: msg.email,
+          subject,
+          text: textBody,
+          html: htmlBody,
+        }),
+      });
+      if (res.ok) {
+        return { sent: true, provider: 'resend' };
+      }
+    } catch {
+      // Fall through to SMTP fallback
+    }
   }
 
   // 2. Fallback transport: SMTP via nodemailer (npm specifier supported by Supabase Edge Runtime)
@@ -174,13 +189,13 @@ async function sendNotificationEmail(msg: z.infer<typeof payloadSchema>): Promis
   const smtpUser = (Deno.env.get('SMTP_USER') || '').trim();
   const smtpPass = (Deno.env.get('SMTP_PASS') || '').trim();
 
-  if (smtpHost && smtpUser && smtpPass) {
+  if (smtpHost) {
     const nodemailer = await import('npm:nodemailer@6.9.16');
     const transporter = nodemailer.default.createTransport({
       host: smtpHost,
       port: smtpPort,
       secure: smtpPort === 465,
-      auth: { user: smtpUser, pass: smtpPass },
+      ...(smtpUser && smtpPass ? { auth: { user: smtpUser, pass: smtpPass } } : {}),
     });
     await transporter.sendMail({
       from,
@@ -197,7 +212,18 @@ async function sendNotificationEmail(msg: z.infer<typeof payloadSchema>): Promis
 }
 
 Deno.serve(async (req: Request) => {
-  const corsHeaders = buildCorsHeaders(req);
+  const allowedOrigins = getAllowedOrigins();
+  if (allowedOrigins.length === 0) {
+    return jsonResponse({ error: 'Configuration CORS serveur incomplète.' }, 500, buildCorsHeaders(null));
+  }
+
+  const reqOrigin = (req.headers.get('origin') || '').trim().replace(/\/+$/, '');
+  const matchedOrigin = reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : null;
+  if (!matchedOrigin) {
+    return jsonResponse({ error: 'Origine non autorisée.' }, 403, buildCorsHeaders(null));
+  }
+
+  const corsHeaders = buildCorsHeaders(matchedOrigin);
 
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -205,6 +231,13 @@ Deno.serve(async (req: Request) => {
 
   if (req.method !== 'POST') {
     return jsonResponse({ error: 'Méthode HTTP non autorisée.' }, 405, corsHeaders);
+  }
+
+  const salt = (Deno.env.get('IP_HASH_SALT') || '').trim();
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim();
+  const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  if (!salt || !supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: 'Configuration serveur incomplète.' }, 500, corsHeaders);
   }
 
   let rawBody: unknown;
@@ -228,6 +261,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const clientIp = getClientIp(req);
+  if (!clientIp) {
+    return jsonResponse({ error: 'Origine réseau client introuvable.' }, 400, corsHeaders);
+  }
 
   // Verify Cloudflare Turnstile challenge
   const turnstileOk = await verifyTurnstile(input.turnstileToken, clientIp);
@@ -239,18 +275,11 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  if (!supabaseUrl || !serviceRoleKey) {
-    return jsonResponse({ error: 'Configuration serveur incomplète.' }, 500, corsHeaders);
-  }
-
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
   // Rate limit per salted IP hash (max 5 submissions / 15 minutes)
-  const salt = Deno.env.get('IP_HASH_SALT') || 'uly-default-salt-change-in-prod';
   const ipHash = await sha256Hex(`${salt}:${clientIp}`);
   const windowStartIso = new Date(Date.now() - RATE_LIMIT_WINDOW_MINUTES * 60 * 1000).toISOString();
 
