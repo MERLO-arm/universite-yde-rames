@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useRef } from 'react';
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { initialAuthHashInfo } from './lib/supabase';
 import { SiteProvider } from './context/SiteContext';
 import { PublicLayout } from './components/layout/PublicLayout';
 import HomePage from './pages/HomePage';
@@ -20,8 +21,9 @@ const AdminShell = lazy(() => import('./pages/admin/AdminShell'));
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
-    if (hash) {
-      const target = document.querySelector(hash);
+    const id = hash.startsWith('#') ? hash.slice(1) : '';
+    if (id && /^[A-Za-z][A-Za-z0-9_-]*$/.test(id)) {
+      const target = document.getElementById(id);
       if (target) {
         target.scrollIntoView({ behavior: 'smooth' });
         return;
@@ -29,6 +31,40 @@ function ScrollToTop() {
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [pathname, hash]);
+  return null;
+}
+
+function AuthCallbackRedirect() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handledRef = useRef(false);
+
+  useEffect(() => {
+    if (handledRef.current || !initialAuthHashInfo.hasAuthParams) return;
+    handledRef.current = true;
+    const isErrorOnly = Boolean(
+      (initialAuthHashInfo.error || initialAuthHashInfo.errorCode) &&
+        !initialAuthHashInfo.hasAccessToken
+    );
+
+    if (!location.pathname.startsWith('/admin')) {
+      if (isErrorOnly) {
+        navigate('/admin', { replace: true });
+      } else {
+        navigate(
+          {
+            pathname: '/admin',
+            search: window.location.search,
+            hash: window.location.hash,
+          },
+          { replace: true }
+        );
+      }
+    } else if (isErrorOnly && (window.location.hash || window.location.search)) {
+      window.history.replaceState(null, '', '/admin');
+    }
+  }, [location.pathname, navigate]);
+
   return null;
 }
 
@@ -46,6 +82,7 @@ export default function App() {
   return (
     <SiteProvider>
       <BrowserRouter>
+        <AuthCallbackRedirect />
         <ScrollToTop />
         <Suspense fallback={<PageFallback />}>
           <Routes>

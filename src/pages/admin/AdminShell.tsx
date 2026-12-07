@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell,
@@ -6,12 +6,15 @@ import {
   FileEdit,
   GraduationCap,
   Image as ImageIcon,
+  KeyRound,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
   Newspaper,
   RotateCcw,
   Settings,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
@@ -24,6 +27,7 @@ import AdminAlerts from './AdminAlerts';
 import AdminMedia from './AdminMedia';
 import AdminAcademics from './AdminAcademics';
 import AdminSettings from './AdminSettings';
+import { AdminSecurityModal } from './AdminSecurityModal';
 
 export type AdminSection =
   | 'dashboard'
@@ -40,6 +44,8 @@ export default function AdminShell() {
     t,
     authUser,
     authChecking,
+    needsPasswordSetup,
+    completePasswordSetup,
     logout,
     resetDemoData,
     storageWarning,
@@ -50,6 +56,11 @@ export default function AdminShell() {
   const [section, setSection] = useState<AdminSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwdSubmitting, setPwdSubmitting] = useState(false);
+  const [pwdError, setPwdError] = useState('');
 
   if (authChecking) {
     return (
@@ -66,6 +77,132 @@ export default function AdminShell() {
 
   if (!authUser) {
     return <AdminLogin />;
+  }
+
+  if (needsPasswordSetup) {
+    const handlePasswordSetup = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setPwdError('');
+      if (newPassword.length < 12) {
+        setPwdError(
+          'Le mot de passe doit contenir au moins 12 caractères (majuscule, minuscule, chiffre et symbole).'
+        );
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setPwdError('Les deux mots de passe ne correspondent pas.');
+        return;
+      }
+      setPwdSubmitting(true);
+      const res = await completePasswordSetup(newPassword);
+      setPwdSubmitting(false);
+      if (!res.ok) {
+        setPwdError(res.error || 'Impossible de définir le mot de passe.');
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-[var(--color-surface)] flex flex-col justify-center items-center p-4">
+        <div className="max-w-md w-full bg-white border border-stone-200 shadow-sm p-8">
+          <div className="flex items-center gap-3 pb-6 border-b border-stone-200">
+            <UniversityCrest
+              logoUrl={data.settings.logoUrl}
+              shortName={data.settings.shortName}
+              className="w-10 h-10"
+            />
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--color-accent-dark)]">
+                Activation du compte
+              </div>
+              <h1 className="font-serif text-xl font-semibold text-[var(--color-primary)]">
+                Définir votre mot de passe
+              </h1>
+            </div>
+          </div>
+
+          <p className="mt-5 text-xs text-stone-600 leading-relaxed">
+            Bienvenue <strong>{authUser.name}</strong> ({authUser.email}). Définissez un mot de passe
+            personnel pour finaliser l’activation de votre accès CMS.
+          </p>
+
+          <form onSubmit={handlePasswordSetup} className="mt-5 space-y-4" noValidate>
+            <div>
+              <label
+                htmlFor="setup-password"
+                className="block text-xs font-semibold text-stone-700 mb-1.5"
+              >
+                Nouveau mot de passe
+              </label>
+              <input
+                id="setup-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-stone-50 border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
+              />
+              <p className="text-[11px] text-stone-500 mt-1">
+                Minimum 12 caractères incluant majuscule, minuscule, chiffre et symbole.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="setup-password-confirm"
+                className="block text-xs font-semibold text-stone-700 mb-1.5"
+              >
+                Confirmer le mot de passe
+              </label>
+              <input
+                id="setup-password-confirm"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-stone-50 border border-stone-300 focus:border-[var(--color-primary)] focus:outline-none"
+              />
+            </div>
+
+            {pwdError && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="p-3 text-xs bg-red-50 border border-red-200 text-red-800"
+              >
+                {pwdError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={pwdSubmitting}
+              className="w-full py-2.5 px-4 text-sm font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>{pwdSubmitting ? 'Enregistrement...' : 'Activer mon compte'}</span>
+            </button>
+          </form>
+
+          <div className="mt-5 flex items-center justify-between text-xs text-stone-500 pt-4 border-t border-stone-200">
+            <span>
+              Rôle attribué : {authUser.role === 'admin' ? 'Administrateur' : 'Éditeur'}
+            </span>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center gap-1 hover:text-red-700 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Se déconnecter</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const navItems: Array<{
@@ -204,14 +341,26 @@ export default function AdminShell() {
             <div className="text-stone-500 mt-0.5">
               Rôle : {authUser.role === 'admin' ? 'Administrateur' : 'Éditeur'}
             </div>
-            <button
-              type="button"
-              onClick={logout}
-              className="mt-3 inline-flex items-center gap-1.5 text-stone-600 hover:text-red-700 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Se déconnecter</span>
-            </button>
+            <div className="mt-3 flex flex-col items-start gap-2">
+              {isSupabaseMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowSecurityModal(true)}
+                  className="inline-flex items-center gap-1.5 text-stone-700 hover:text-[var(--color-primary)] font-medium cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Sécurité & MFA</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center gap-1.5 text-stone-600 hover:text-red-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Se déconnecter</span>
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -227,13 +376,24 @@ export default function AdminShell() {
               {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               <span>{navItems.find((i) => i.id === section)?.label}</span>
             </button>
-            <button
-              type="button"
-              onClick={logout}
-              className="text-xs text-stone-600 hover:text-red-700 cursor-pointer"
-            >
-              Déconnexion
-            </button>
+            <div className="flex items-center gap-3">
+              {isSupabaseMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowSecurityModal(true)}
+                  className="text-xs font-medium text-[var(--color-primary)] cursor-pointer"
+                >
+                  MFA
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={logout}
+                className="text-xs text-stone-600 hover:text-red-700 cursor-pointer"
+              >
+                Déconnexion
+              </button>
+            </div>
           </div>
 
           {mobileNavOpen && (
@@ -274,6 +434,8 @@ export default function AdminShell() {
           </main>
         </div>
       </div>
+
+      {showSecurityModal && <AdminSecurityModal onClose={() => setShowSecurityModal(false)} />}
     </div>
   );
 }

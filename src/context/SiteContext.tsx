@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   getSupabaseClientAsync,
+  initialAuthHashInfo,
   isDemoMode,
   isSupabaseConfigured,
   shouldBootstrapSupabaseAuth,
@@ -29,6 +30,10 @@ interface SiteContextValue {
   resetDemoData: () => Promise<void>;
   submitPublicMessage: (payload: ContactSubmissionPayload) => Promise<void>;
   authUser: AdminUser | null;
+  needsPasswordSetup: boolean;
+  authCallbackError: string | null;
+  clearAuthCallbackError: () => void;
+  completePasswordSetup: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   login: (email: string, password: string, captchaToken?: string) => Promise<AdminUser | null>;
   refreshSession: () => Promise<AdminUser | null>;
   logout: () => Promise<void>;
@@ -53,6 +58,19 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   const [authChecking, setAuthChecking] = useState(true);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AdminUser | null>(null);
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState<boolean>(
+    () =>
+      !initialAuthHashInfo.error &&
+      !initialAuthHashInfo.errorCode &&
+      (initialAuthHashInfo.type === 'invite' || initialAuthHashInfo.type === 'recovery')
+  );
+  const [authCallbackError, setAuthCallbackError] = useState<string | null>(() => {
+    if (!initialAuthHashInfo.error && !initialAuthHashInfo.errorCode) return null;
+    if (initialAuthHashInfo.errorCode === 'otp_expired') {
+      return 'Le lien d’invitation ou de réinitialisation a expiré ou a déjà été utilisé. Demandez un nouveau lien d’invitation.';
+    }
+    return 'Le lien d’authentification est invalide ou a expiré. Veuillez réessayer ou demander une nouvelle invitation.';
+  });
   const [lang, setLangState] = useState<Language>(() => {
     try {
       const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
@@ -117,8 +135,11 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
       if (!active || !client) return;
       const {
         data: { subscription },
-      } = client.auth.onAuthStateChange((_event, session) => {
+      } = client.auth.onAuthStateChange((event, session) => {
         if (!active) return;
+        if (event === 'PASSWORD_RECOVERY') {
+          setNeedsPasswordSetup(true);
+        }
         if (!session) {
           setAuthUser(null);
           return;
@@ -143,6 +164,7 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await cmsApi.logout();
     setAuthUser(null);
+    setNeedsPasswordSetup(false);
     // Drop staff-only messages & media from client memory on sign-out in Supabase mode
     if (isSupabaseConfigured) {
       setData((prev) => ({ ...prev, messages: [], media: [] }));
@@ -281,6 +303,34 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     return user;
   }, [refreshData]);
 
+  const completePasswordSetup = useCallback(
+    async (newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      const client = await getSupabaseClientAsync();
+      if (!client) {
+        return { ok: false, error: 'Service d’authentification Supabase indisponible.' };
+      }
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      if (error) {
+        const msg = error.message.toLowerCase();
+        if (msg.includes('password') && (msg.includes('character') || msg.includes('weak') || msg.includes('short'))) {
+          return {
+            ok: false,
+            error:
+              'Le mot de passe doit contenir au moins 12 caractères avec majuscule, minuscule, chiffre et symbole.',
+          };
+        }
+        return { ok: false, error: error.message || 'Impossible de définir le mot de passe.' };
+      }
+      setNeedsPasswordSetup(false);
+      if (typeof window !== 'undefined' && (window.location.hash || window.location.search)) {
+        window.history.replaceState(null, '', window.location.pathname || '/admin');
+      }
+      await refreshSession();
+      return { ok: true };
+    },
+    [refreshSession]
+  );
+
   return (
     <SiteContext.Provider
       value={{
@@ -296,6 +346,10 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
         resetDemoData,
         submitPublicMessage,
         authUser,
+        needsPasswordSetup,
+        authCallbackError,
+        clearAuthCallbackError: () => setAuthCallbackError(null),
+        completePasswordSetup,
         login,
         refreshSession,
         logout,

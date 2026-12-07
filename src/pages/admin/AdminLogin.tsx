@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Lock, X } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
 import { getSupabaseClientAsync } from '../../lib/supabase';
 import { UniversityCrest } from '../../components/common/UniversityCrest';
@@ -9,7 +9,16 @@ import { TurnstileWidget, isTurnstileEnabled } from '../../components/common/Tur
 const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
 export default function AdminLogin() {
-  const { data, t, lang, login, refreshSession, isSupabaseMode } = useSite();
+  const {
+    data,
+    t,
+    lang,
+    login,
+    refreshSession,
+    isSupabaseMode,
+    authCallbackError,
+    clearAuthCallbackError,
+  } = useSite();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [captchaToken, setCaptchaToken] = useState('');
@@ -22,6 +31,7 @@ export default function AdminLogin() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    clearAuthCallbackError();
     if (isSupabaseMode && isTurnstileEnabled && !captchaToken) {
       setError('Veuillez valider la vérification anti-spam avant de vous connecter.');
       return;
@@ -103,6 +113,24 @@ export default function AdminLogin() {
             </h1>
           </div>
         </div>
+
+        {authCallbackError && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mt-5 p-3.5 text-xs bg-amber-50 border border-amber-300 text-amber-950 flex items-start justify-between gap-2"
+          >
+            <span>{authCallbackError}</span>
+            <button
+              type="button"
+              onClick={clearAuthCallbackError}
+              aria-label="Fermer"
+              className="text-amber-800 hover:text-amber-950 shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {mfaRequired ? (
           <form onSubmit={handleMfaSubmit} className="mt-6 space-y-4" noValidate>

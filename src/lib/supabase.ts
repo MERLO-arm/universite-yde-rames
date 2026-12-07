@@ -13,6 +13,68 @@ export const isDemoMode =
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+export interface AuthHashInfo {
+  hasAuthParams: boolean;
+  hasAccessToken: boolean;
+  type: string | null;
+  error: string | null;
+  errorCode: string | null;
+  errorDescription: string | null;
+}
+
+const AUTH_TYPES = new Set(['invite', 'recovery', 'signup', 'magiclink', 'email_change']);
+
+function captureInitialAuthHashInfo(): AuthHashInfo {
+  if (typeof window === 'undefined') {
+    return {
+      hasAuthParams: false,
+      hasAccessToken: false,
+      type: null,
+      error: null,
+      errorCode: null,
+      errorDescription: null,
+    };
+  }
+
+  const rawHash = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = rawHash.includes('=') ? new URLSearchParams(rawHash) : null;
+  const searchParams = window.location.search ? new URLSearchParams(window.location.search) : null;
+
+  const accessToken = hashParams?.get('access_token') || null;
+  const type = hashParams?.get('type') || searchParams?.get('type') || null;
+  const error = hashParams?.get('error') || searchParams?.get('error') || null;
+  const errorCode = hashParams?.get('error_code') || searchParams?.get('error_code') || null;
+  const errorDescription =
+    hashParams?.get('error_description') || searchParams?.get('error_description') || null;
+  const hasCode = Boolean(searchParams?.get('code'));
+  const hasAccessToken = Boolean(accessToken);
+
+  const hasAuthParams = Boolean(
+    hasAccessToken ||
+      hasCode ||
+      error ||
+      errorCode ||
+      errorDescription ||
+      (type && AUTH_TYPES.has(type))
+  );
+
+  return {
+    hasAuthParams,
+    hasAccessToken,
+    type,
+    error,
+    errorCode,
+    errorDescription,
+  };
+}
+
+/**
+ * Captured synchronously at module evaluation before `@supabase/supabase-js` parses/strips the URL hash.
+ */
+export const initialAuthHashInfo: AuthHashInfo = captureInitialAuthHashInfo();
+
 let cachedClient: SupabaseClient | null = null;
 let clientPromise: Promise<SupabaseClient | null> | null = null;
 
@@ -43,8 +105,7 @@ export function shouldBootstrapSupabaseAuth(): boolean {
   return (
     hasStoredSupabaseSession() ||
     window.location.pathname.startsWith('/admin') ||
-    /access_token=|type=invite|type=recovery|error_description=/.test(window.location.hash) ||
-    /[?&]code=/.test(window.location.search)
+    initialAuthHashInfo.hasAuthParams
   );
 }
 
